@@ -41,6 +41,10 @@ class MatchResultService {
     if (existing == null) {
       throw StateError('Partido no encontrado: $matchId');
     }
+    // Un BYE es un pase directo: no tiene resultado que editar.
+    if (existing.isBye) {
+      throw StateError('Un BYE es un pase directo y no se puede editar.');
+    }
 
     final updated = MatchModel(
       id: existing.id,
@@ -57,6 +61,9 @@ class MatchResultService {
       matchNumber: existing.matchNumber,
       createdAt: existing.createdAt,
       mesaOrder: existing.mesaOrder,
+      // Las faltas del encuentro se conservan al guardar el marcador.
+      homeFouls: existing.homeFouls,
+      awayFouls: existing.awayFouls,
     );
 
     await _matches.upsert(updated, dirty: true);

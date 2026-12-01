@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../fixtures/presentation/providers/fixture_provider.dart'
-    show matchesStreamProvider;
+    show disqualifiedPlayersProvider, matchesStreamProvider;
 import '../../../tournaments/presentation/providers/tournament_provider.dart'
     show tournamentByIdProvider;
 import '../../domain/services/podium_calculator.dart';
@@ -22,8 +22,17 @@ final podiumProvider =
     matches: isElimination
         ? ref.watch(matchesStreamProvider(tournamentId)).valueOrNull ?? []
         : const [],
+    // Liga: un descalificado nunca entra al podio.
     standings: isElimination
         ? const []
-        : ref.watch(standingsStreamProvider(tournamentId)).valueOrNull ?? [],
+        : [
+            for (final s
+                in ref.watch(standingsStreamProvider(tournamentId)).valueOrNull ??
+                    const [])
+              if (!ref
+                  .watch(disqualifiedPlayersProvider(tournamentId))
+                  .contains(s.playerId))
+                s,
+          ],
   );
 });

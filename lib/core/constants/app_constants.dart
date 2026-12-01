@@ -3,10 +3,9 @@ class AppConstants {
 
   /// Versión visible de la app (splash y pantalla de inicio). Mantener igual
   /// a `version:` de pubspec.yaml.
-  static const String appVersion = '2.0.1';
+  static const String appVersion = '2.8.1';
 
   // Modalidades de torneo
-  static const String tournamentModeGroups = 'groups';
   static const String tournamentModeElimination = 'elimination';
   static const String tournamentModeLeague = 'league';
 

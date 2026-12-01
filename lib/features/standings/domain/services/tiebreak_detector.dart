@@ -12,28 +12,19 @@ class TiedGroup {
 }
 
 /// Detecta empates sin resolver en una lista de posiciones ya ordenada
-/// (puntos desc, diferencia desc). Con [groupOf] nulo compara a todos los
-/// jugadores entre sí (modo liga); con [groupOf] no nulo (mapa
-/// `playerId -> "Grupo A"`, modo grupos) solo compara dentro de cada grupo
-/// — dos jugadores de grupos distintos nunca "empatan" entre sí.
-List<TiedGroup> detectTiedGroups(
-  List<StandingEntity> standings, {
-  Map<String, String>? groupOf,
-}) {
+/// (puntos desc, diferencia desc), comparando a todos los jugadores entre
+/// sí (liga).
+List<TiedGroup> detectTiedGroups(List<StandingEntity> standings) {
   final buckets = <String, List<StandingEntity>>{};
   for (final s in standings) {
-    final scope = groupOf == null ? '' : (groupOf[s.playerId] ?? 'Sin grupo');
-    final key = '$scope|${s.points}|${s.goalDifference}';
+    final key = '${s.points}|${s.goalDifference}';
     buckets.putIfAbsent(key, () => []).add(s);
   }
 
   final tied = <TiedGroup>[];
   for (final members in buckets.values) {
     if (members.length < 2) continue;
-    tied.add(TiedGroup(
-      groupLabel: groupOf == null ? null : (groupOf[members.first.playerId] ?? 'Sin grupo'),
-      members: members,
-    ));
+    tied.add(TiedGroup(members: members));
   }
 
   // El empate por el puesto más alto se muestra primero.

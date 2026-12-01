@@ -36,6 +36,9 @@ create table public.tournaments (
   created_at timestamp with time zone default now(),
   mesa_id uuid,
   color text, -- color de la categoría, '#RRGGBB'
+  round_seconds integer, -- cronómetro: duración de cada round (s)
+  rounds integer,        -- cronómetro: rounds por encuentro
+  rest_seconds integer,  -- cronómetro: descanso entre rounds (s)
   constraint tournaments_pkey primary key (id),
   constraint tournaments_created_by_fkey foreign key (created_by) references public.profiles(id),
   constraint tournaments_mesa_id_fkey foreign key (mesa_id) references public.mesas(id)
@@ -86,8 +89,11 @@ create table public.matches (
   round text,
   match_number integer,
   mesa_order integer, -- turno global dentro de la mesa (null en los BYE)
+  home_fouls integer not null default 0, -- faltas en este encuentro (3 = descalificado)
+  away_fouls integer not null default 0,
   created_at timestamp with time zone default now(),
   constraint matches_pkey primary key (id),
+  constraint matches_fouls_check check (home_fouls between 0 and 3 and away_fouls between 0 and 3),
   constraint matches_tournament_id_fkey foreign key (tournament_id) references public.tournaments(id),
   constraint matches_home_player_id_fkey foreign key (home_player_id) references public.players(id),
   constraint matches_away_player_id_fkey foreign key (away_player_id) references public.players(id)

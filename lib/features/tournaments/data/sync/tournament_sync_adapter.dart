@@ -1,4 +1,5 @@
 import '../../../../core/constants/supabase_constants.dart';
+import '../../../../core/sync/remote_empty_guard.dart';
 import '../../../../core/sync/sync_adapter.dart';
 import '../datasources/tournament_local_datasource.dart';
 import '../datasources/tournament_remote_datasource.dart';
@@ -40,7 +41,8 @@ class TournamentSyncAdapter implements SyncAdapter {
       await _local.upsert(t, dirty: false);
     }
 
-    if (remoteList.isNotEmpty) {
+    if (remoteList.isNotEmpty ||
+        await RemoteEmptyGuard.confirmEmpty(tableName)) {
       final remoteIds = remoteList.map((t) => t.id).toSet();
       final localList = await _local.getTournaments();
       for (final local in localList) {

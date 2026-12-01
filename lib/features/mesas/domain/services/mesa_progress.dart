@@ -4,7 +4,7 @@ import '../../../fixtures/domain/entities/match_entity.dart';
 /// Total FINAL de encuentros de una mesa (para el contador "X de Y"), aunque
 /// en eliminación todavía no existan las rondas siguientes.
 ///
-/// - Liga / Grupos: todos sus encuentros ya existen → se cuentan tal cual.
+/// - Liga: todos sus encuentros ya existen → se cuentan tal cual.
 /// - Eliminación: con n competidores siempre hay n − 1 encuentros reales
 ///   (los BYE no cuentan), más 1 por el 3er puesto cuando corresponde.
 ///   El cuadro del club pone los BYE solo en la primera ronda, así que las

@@ -11,6 +11,9 @@ abstract class StandingLocalDataSource {
   Future<void> upsert(StandingModel standing, {required bool dirty});
   Future<bool> isDirty(String id);
   Future<void> markSynced(String id);
+
+  /// Borra las posiciones de categorías eliminadas.
+  Future<void> deleteOrphans();
 }
 
 class StandingLocalDataSourceImpl implements StandingLocalDataSource {
@@ -73,4 +76,7 @@ class StandingLocalDataSourceImpl implements StandingLocalDataSource {
 
   @override
   Future<void> markSynced(String id) => _db.clearStandingDirty(id);
+
+  @override
+  Future<void> deleteOrphans() => _db.deleteOrphanStandings();
 }

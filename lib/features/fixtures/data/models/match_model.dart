@@ -17,6 +17,8 @@ class MatchModel extends MatchEntity {
     super.matchNumber,
     super.createdAt,
     super.mesaOrder,
+    super.homeFouls,
+    super.awayFouls,
   });
 
   factory MatchModel.fromJson(Map<String, dynamic> json) => MatchModel(
@@ -38,6 +40,8 @@ class MatchModel extends MatchEntity {
             ? DateTime.tryParse(json['created_at'] as String)
             : null,
         mesaOrder: json['mesa_order'] as int?,
+        homeFouls: json['home_fouls'] as int? ?? 0,
+        awayFouls: json['away_fouls'] as int? ?? 0,
       );
 
   Map<String, dynamic> toJson() => {
@@ -54,6 +58,8 @@ class MatchModel extends MatchEntity {
         'round': round,
         'match_number': matchNumber,
         'mesa_order': mesaOrder,
+        'home_fouls': homeFouls,
+        'away_fouls': awayFouls,
       };
 
   /// Copia con otro turno de mesa (lo único que cambia MesaScheduleService).
@@ -72,6 +78,36 @@ class MatchModel extends MatchEntity {
         matchNumber: matchNumber,
         createdAt: createdAt,
         mesaOrder: order,
+        homeFouls: homeFouls,
+        awayFouls: awayFouls,
+      );
+
+  /// Copia con otro estado/marcador/faltas (faltas, descalificación).
+  MatchModel copyWith({
+    String? status,
+    int? homeScore,
+    int? awayScore,
+    bool clearScores = false,
+    int? homeFouls,
+    int? awayFouls,
+  }) =>
+      MatchModel(
+        id: id,
+        tournamentId: tournamentId,
+        homePlayerId: homePlayerId,
+        awayPlayerId: awayPlayerId,
+        homePlayerName: homePlayerName,
+        awayPlayerName: awayPlayerName,
+        homeScore: clearScores ? null : (homeScore ?? this.homeScore),
+        awayScore: clearScores ? null : (awayScore ?? this.awayScore),
+        status: status ?? this.status,
+        scheduledAt: scheduledAt,
+        round: round,
+        matchNumber: matchNumber,
+        createdAt: createdAt,
+        mesaOrder: mesaOrder,
+        homeFouls: homeFouls ?? this.homeFouls,
+        awayFouls: awayFouls ?? this.awayFouls,
       );
 
   Map<String, dynamic> toInsertJson() {

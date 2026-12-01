@@ -103,42 +103,12 @@ class ReportScreen extends ConsumerWidget {
         await ref.read(getMatchesUseCaseProvider)(tournamentId);
     final matches = matchesResult.fold((_) => <MatchEntity>[], (list) => list);
 
-    // En modo grupos, se particiona la tabla de posiciones REAL (ya
-    // ordenada con el mismo criterio que la pantalla de posiciones:
-    // puntos, diferencia de gol, desempate manual) en vez de recalcularla
-    // desde los partidos — así el PDF respeta cualquier empate que el
-    // admin ya haya resuelto a mano.
     final guilds = ref.read(playerGuildsProvider);
     final acronyms = ref.read(playerAcronymsProvider);
 
-    Map<String, List<Map<String, dynamic>>>? groupedStandings;
-    if (tournament.mode == AppConstants.tournamentModeGroups) {
-      final groupOf = <String, String>{};
-      for (final m in matches) {
-        final round = m.round;
-        if (round == null || !round.startsWith('Grupo')) continue;
-        groupOf[m.homePlayerId] = round;
-        if (m.awayPlayerId != m.homePlayerId) groupOf[m.awayPlayerId] = round;
-      }
-      groupedStandings = {};
-      for (final s in standings) {
-        final group = groupOf[s.playerId] ?? 'Sin grupo';
-        groupedStandings.putIfAbsent(group, () => []).add({
-          'player_name': nameWithGuild(guilds, s.playerId, s.playerName),
-          'played': s.played,
-          'won': s.won,
-          'lost': s.lost,
-          'goals_for': s.goalsFor,
-          'goals_against': s.goalsAgainst,
-          'points': s.points,
-        });
-      }
-    }
-
-    // "Nombre - Gremio completo": en todas las tablas de resultados y, solo
-    // en liga, en la tabla de posiciones general (en grupos, en la tabla
-    // de cada grupo).
-    final isLeague = tournament.mode == AppConstants.tournamentModeLeague;
+    // "Nombre - Gremio completo": en todas las tablas de resultados y, en
+    // liga, en la tabla de posiciones.
+    final isLeague = tournament.mode != AppConstants.tournamentModeElimination;
 
     final mesaName = tournament.mesaId == null
         ? null
@@ -183,7 +153,6 @@ class ReportScreen extends ConsumerWidget {
                 'round': m.round,
               })
           .toList(),
-      groupedStandings: groupedStandings,
     );
 
     if (!context.mounted) return;

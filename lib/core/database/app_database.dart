@@ -31,7 +31,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -86,6 +86,20 @@ class AppDatabase extends _$AppDatabase {
             // v8: gremio/clan del participante y su acrónimo.
             await _addColumnIfMissing(m, players, players.guild);
             await _addColumnIfMissing(m, players, players.guildAcronym);
+          }
+          if (from < 9) {
+            // v9: faltas por encuentro (3 = descalificación).
+            await _addColumnIfMissing(m, matches, matches.homeFouls);
+            await _addColumnIfMissing(m, matches, matches.awayFouls);
+          }
+          if (from < 10) {
+            // v10: cronómetro por categoría (duración de round y rounds).
+            await _addColumnIfMissing(m, tournaments, tournaments.roundSeconds);
+            await _addColumnIfMissing(m, tournaments, tournaments.rounds);
+          }
+          if (from < 11) {
+            // v11: descanso entre rounds.
+            await _addColumnIfMissing(m, tournaments, tournaments.restSeconds);
           }
         },
       );
@@ -444,6 +458,15 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<Standing>> getAllStandingsLocal() => select(standings).get();
+
+  /// Borra las posiciones de categorías que ya no existen (al eliminar una
+  /// categoría sus posiciones quedaban huérfanas en la base local).
+  Future<int> deleteOrphanStandings() => customUpdate(
+        'DELETE FROM standings '
+        'WHERE tournament_id NOT IN (SELECT id FROM tournaments)',
+        updates: {standings},
+        updateKind: UpdateKind.delete,
+      );
 
   Future<void> upsertStanding(StandingsCompanion entry) {
     return into(standings).insertOnConflictUpdate(entry);

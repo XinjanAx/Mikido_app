@@ -4,7 +4,12 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../players/presentation/providers/player_provider.dart'
     show playerAcronymsProvider, nameWithAcronym;
+import '../../../tournaments/presentation/providers/tournament_provider.dart'
+    show tournamentByIdProvider;
 import '../../domain/entities/match_entity.dart';
+import '../../domain/services/foul_rules.dart';
+import '../providers/fixture_provider.dart' show disqualifiedPlayersProvider;
+import 'disqualified_chip.dart';
 
 class MatchCard extends ConsumerWidget {
   final MatchEntity match;
@@ -26,12 +31,26 @@ class MatchCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final finished = match.isFinished;
     final acronyms = ref.watch(playerAcronymsProvider);
+    // Faltas / descalificación (ver FoulRules).
+    final disqualified =
+        ref.watch(disqualifiedPlayersProvider(match.tournamentId));
+    final mode = ref.watch(tournamentByIdProvider(match.tournamentId))?.mode;
+    final annulled = match.isFinished &&
+        FoulRules.isAnnulled(match, disqualified, mode);
+    final walkover = match.isFinished &&
+        FoulRules.isElimination(mode) &&
+        (disqualified.contains(match.homePlayerId) ||
+            disqualified.contains(match.awayPlayerId));
+    final homeOut = disqualified.contains(match.homePlayerId);
+    final awayOut = disqualified.contains(match.awayPlayerId);
+    // Anulado: se muestra sin marcador ni ganador.
+    final finished = match.isFinished && !annulled;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: InkWell(
-        onTap: onTap,
+        // BYE = pase directo: no se edita.
+        onTap: annulled || match.isBye ? null : onTap,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -58,9 +77,16 @@ class MatchCard extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (finished && _homeWon)
-                      const Icon(Icons.emoji_events,
-                          size: 14, color: AppColors.gold),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (finished && _homeWon)
+                        const Icon(Icons.emoji_events,
+                            size: 14, color: AppColors.gold),
+                      if (homeOut) ...[
+                        const DisqualifiedChip(),
+                        const SizedBox(width: 4),
+                      ],
+                      FoulCards(fouls: match.homeFouls),
+                    ]),
                   ],
                 ),
               ),
@@ -77,7 +103,20 @@ class MatchCard extends ConsumerWidget {
                     color: finished ? AppColors.primary : AppColors.border,
                   ),
                 ),
-                child: finished
+                child: match.isBye
+                    ? Text('PASA\nDIRECTO',
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.labelSmall.copyWith(
+                          color: AppColors.grey400,
+                          fontWeight: FontWeight.w800,
+                        ))
+                    : annulled
+                    ? Text('ANULADO',
+                        style: AppTextStyles.labelSmall.copyWith(
+                          color: AppColors.error,
+                          fontWeight: FontWeight.w800,
+                        ))
+                    : finished
                     ? Column(
                         children: [
                           Text(
@@ -86,6 +125,12 @@ class MatchCard extends ConsumerWidget {
                               color: AppColors.primary,
                             ),
                           ),
+                          if (walkover)
+                            Text('W.O.',
+                                style: AppTextStyles.labelSmall.copyWith(
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w800,
+                                )),
                           if (locked)
                             Row(
                               mainAxisSize: MainAxisSize.min,
@@ -146,12 +191,16 @@ class MatchCard extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
                     ),
-                    if (finished && _awayWon)
-                      const Align(
-                        alignment: Alignment.centerRight,
-                        child: Icon(Icons.emoji_events,
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      FoulCards(fouls: match.awayFouls),
+                      if (awayOut) ...[
+                        const SizedBox(width: 4),
+                        const DisqualifiedChip(),
+                      ],
+                      if (finished && _awayWon)
+                        const Icon(Icons.emoji_events,
                             size: 14, color: AppColors.gold),
-                      ),
+                    ]),
                   ],
                 ),
               ),
@@ -163,11 +212,13 @@ class MatchCard extends ConsumerWidget {
   }
 
   bool get _homeWon =>
+      match.isBye ||
       match.homeScore != null &&
       match.awayScore != null &&
       match.homeScore! > match.awayScore!;
 
   bool get _awayWon =>
+      !match.isBye &&
       match.homeScore != null &&
       match.awayScore != null &&
       match.awayScore! > match.homeScore!;

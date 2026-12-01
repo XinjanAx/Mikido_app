@@ -1,4 +1,5 @@
 import '../../../../core/constants/supabase_constants.dart';
+import '../../../../core/sync/remote_empty_guard.dart';
 import '../../../../core/sync/sync_adapter.dart';
 import '../datasources/fixture_local_datasource.dart';
 import '../datasources/fixture_remote_datasource.dart';
@@ -47,7 +48,8 @@ class FixtureSyncAdapter implements SyncAdapter {
     // encuentros"), con la misma salvaguarda de no actuar sobre una
     // traída vacía — ver TournamentSyncAdapter.pull() para la
     // explicación completa.
-    if (remoteList.isNotEmpty) {
+    if (remoteList.isNotEmpty ||
+        await RemoteEmptyGuard.confirmEmpty(tableName)) {
       final remoteIds = remoteList.map((m) => m.id).toSet();
       final localList = await _local.getAllMatches();
       for (final local in localList) {

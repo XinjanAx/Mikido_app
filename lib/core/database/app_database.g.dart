@@ -465,6 +465,23 @@ class $TournamentsTable extends Tournaments
   late final GeneratedColumn<String> color = GeneratedColumn<String>(
       'color', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _roundSecondsMeta =
+      const VerificationMeta('roundSeconds');
+  @override
+  late final GeneratedColumn<int> roundSeconds = GeneratedColumn<int>(
+      'round_seconds', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _roundsMeta = const VerificationMeta('rounds');
+  @override
+  late final GeneratedColumn<int> rounds = GeneratedColumn<int>(
+      'rounds', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _restSecondsMeta =
+      const VerificationMeta('restSeconds');
+  @override
+  late final GeneratedColumn<int> restSeconds = GeneratedColumn<int>(
+      'rest_seconds', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _dirtyMeta = const VerificationMeta('dirty');
   @override
   late final GeneratedColumn<bool> dirty = GeneratedColumn<bool>(
@@ -497,6 +514,9 @@ class $TournamentsTable extends Tournaments
         createdAt,
         mesaId,
         color,
+        roundSeconds,
+        rounds,
+        restSeconds,
         dirty,
         deletedLocally
       ];
@@ -569,6 +589,22 @@ class $TournamentsTable extends Tournaments
       context.handle(
           _colorMeta, color.isAcceptableOrUnknown(data['color']!, _colorMeta));
     }
+    if (data.containsKey('round_seconds')) {
+      context.handle(
+          _roundSecondsMeta,
+          roundSeconds.isAcceptableOrUnknown(
+              data['round_seconds']!, _roundSecondsMeta));
+    }
+    if (data.containsKey('rounds')) {
+      context.handle(_roundsMeta,
+          rounds.isAcceptableOrUnknown(data['rounds']!, _roundsMeta));
+    }
+    if (data.containsKey('rest_seconds')) {
+      context.handle(
+          _restSecondsMeta,
+          restSeconds.isAcceptableOrUnknown(
+              data['rest_seconds']!, _restSecondsMeta));
+    }
     if (data.containsKey('dirty')) {
       context.handle(
           _dirtyMeta, dirty.isAcceptableOrUnknown(data['dirty']!, _dirtyMeta));
@@ -610,6 +646,12 @@ class $TournamentsTable extends Tournaments
           .read(DriftSqlType.string, data['${effectivePrefix}mesa_id']),
       color: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}color']),
+      roundSeconds: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}round_seconds']),
+      rounds: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}rounds']),
+      restSeconds: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}rest_seconds']),
       dirty: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}dirty'])!,
       deletedLocally: attachedDatabase.typeMapping
@@ -643,6 +685,15 @@ class Tournament extends DataClass implements Insertable<Tournament> {
   /// anteriores a la v7.
   final String? color;
 
+  /// Cronómetro de los encuentros: duración de cada round en segundos y
+  /// cantidad de rounds. null en datos anteriores a la v10 (se usan los
+  /// valores por defecto de TournamentEntity).
+  final int? roundSeconds;
+  final int? rounds;
+
+  /// Descanso entre rounds en segundos (v11). null = valor por defecto.
+  final int? restSeconds;
+
   /// true = hay cambios locales que aún no se subieron a Supabase.
   final bool dirty;
 
@@ -660,6 +711,9 @@ class Tournament extends DataClass implements Insertable<Tournament> {
       this.createdAt,
       this.mesaId,
       this.color,
+      this.roundSeconds,
+      this.rounds,
+      this.restSeconds,
       required this.dirty,
       required this.deletedLocally});
   @override
@@ -683,6 +737,15 @@ class Tournament extends DataClass implements Insertable<Tournament> {
     }
     if (!nullToAbsent || color != null) {
       map['color'] = Variable<String>(color);
+    }
+    if (!nullToAbsent || roundSeconds != null) {
+      map['round_seconds'] = Variable<int>(roundSeconds);
+    }
+    if (!nullToAbsent || rounds != null) {
+      map['rounds'] = Variable<int>(rounds);
+    }
+    if (!nullToAbsent || restSeconds != null) {
+      map['rest_seconds'] = Variable<int>(restSeconds);
     }
     map['dirty'] = Variable<bool>(dirty);
     map['deleted_locally'] = Variable<bool>(deletedLocally);
@@ -708,6 +771,14 @@ class Tournament extends DataClass implements Insertable<Tournament> {
           mesaId == null && nullToAbsent ? const Value.absent() : Value(mesaId),
       color:
           color == null && nullToAbsent ? const Value.absent() : Value(color),
+      roundSeconds: roundSeconds == null && nullToAbsent
+          ? const Value.absent()
+          : Value(roundSeconds),
+      rounds:
+          rounds == null && nullToAbsent ? const Value.absent() : Value(rounds),
+      restSeconds: restSeconds == null && nullToAbsent
+          ? const Value.absent()
+          : Value(restSeconds),
       dirty: Value(dirty),
       deletedLocally: Value(deletedLocally),
     );
@@ -728,6 +799,9 @@ class Tournament extends DataClass implements Insertable<Tournament> {
       createdAt: serializer.fromJson<DateTime?>(json['createdAt']),
       mesaId: serializer.fromJson<String?>(json['mesaId']),
       color: serializer.fromJson<String?>(json['color']),
+      roundSeconds: serializer.fromJson<int?>(json['roundSeconds']),
+      rounds: serializer.fromJson<int?>(json['rounds']),
+      restSeconds: serializer.fromJson<int?>(json['restSeconds']),
       dirty: serializer.fromJson<bool>(json['dirty']),
       deletedLocally: serializer.fromJson<bool>(json['deletedLocally']),
     );
@@ -747,6 +821,9 @@ class Tournament extends DataClass implements Insertable<Tournament> {
       'createdAt': serializer.toJson<DateTime?>(createdAt),
       'mesaId': serializer.toJson<String?>(mesaId),
       'color': serializer.toJson<String?>(color),
+      'roundSeconds': serializer.toJson<int?>(roundSeconds),
+      'rounds': serializer.toJson<int?>(rounds),
+      'restSeconds': serializer.toJson<int?>(restSeconds),
       'dirty': serializer.toJson<bool>(dirty),
       'deletedLocally': serializer.toJson<bool>(deletedLocally),
     };
@@ -764,6 +841,9 @@ class Tournament extends DataClass implements Insertable<Tournament> {
           Value<DateTime?> createdAt = const Value.absent(),
           Value<String?> mesaId = const Value.absent(),
           Value<String?> color = const Value.absent(),
+          Value<int?> roundSeconds = const Value.absent(),
+          Value<int?> rounds = const Value.absent(),
+          Value<int?> restSeconds = const Value.absent(),
           bool? dirty,
           bool? deletedLocally}) =>
       Tournament(
@@ -778,6 +858,10 @@ class Tournament extends DataClass implements Insertable<Tournament> {
         createdAt: createdAt.present ? createdAt.value : this.createdAt,
         mesaId: mesaId.present ? mesaId.value : this.mesaId,
         color: color.present ? color.value : this.color,
+        roundSeconds:
+            roundSeconds.present ? roundSeconds.value : this.roundSeconds,
+        rounds: rounds.present ? rounds.value : this.rounds,
+        restSeconds: restSeconds.present ? restSeconds.value : this.restSeconds,
         dirty: dirty ?? this.dirty,
         deletedLocally: deletedLocally ?? this.deletedLocally,
       );
@@ -795,6 +879,12 @@ class Tournament extends DataClass implements Insertable<Tournament> {
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       mesaId: data.mesaId.present ? data.mesaId.value : this.mesaId,
       color: data.color.present ? data.color.value : this.color,
+      roundSeconds: data.roundSeconds.present
+          ? data.roundSeconds.value
+          : this.roundSeconds,
+      rounds: data.rounds.present ? data.rounds.value : this.rounds,
+      restSeconds:
+          data.restSeconds.present ? data.restSeconds.value : this.restSeconds,
       dirty: data.dirty.present ? data.dirty.value : this.dirty,
       deletedLocally: data.deletedLocally.present
           ? data.deletedLocally.value
@@ -816,6 +906,9 @@ class Tournament extends DataClass implements Insertable<Tournament> {
           ..write('createdAt: $createdAt, ')
           ..write('mesaId: $mesaId, ')
           ..write('color: $color, ')
+          ..write('roundSeconds: $roundSeconds, ')
+          ..write('rounds: $rounds, ')
+          ..write('restSeconds: $restSeconds, ')
           ..write('dirty: $dirty, ')
           ..write('deletedLocally: $deletedLocally')
           ..write(')'))
@@ -835,6 +928,9 @@ class Tournament extends DataClass implements Insertable<Tournament> {
       createdAt,
       mesaId,
       color,
+      roundSeconds,
+      rounds,
+      restSeconds,
       dirty,
       deletedLocally);
   @override
@@ -852,6 +948,9 @@ class Tournament extends DataClass implements Insertable<Tournament> {
           other.createdAt == this.createdAt &&
           other.mesaId == this.mesaId &&
           other.color == this.color &&
+          other.roundSeconds == this.roundSeconds &&
+          other.rounds == this.rounds &&
+          other.restSeconds == this.restSeconds &&
           other.dirty == this.dirty &&
           other.deletedLocally == this.deletedLocally);
 }
@@ -868,6 +967,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
   final Value<DateTime?> createdAt;
   final Value<String?> mesaId;
   final Value<String?> color;
+  final Value<int?> roundSeconds;
+  final Value<int?> rounds;
+  final Value<int?> restSeconds;
   final Value<bool> dirty;
   final Value<bool> deletedLocally;
   final Value<int> rowid;
@@ -883,6 +985,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
     this.createdAt = const Value.absent(),
     this.mesaId = const Value.absent(),
     this.color = const Value.absent(),
+    this.roundSeconds = const Value.absent(),
+    this.rounds = const Value.absent(),
+    this.restSeconds = const Value.absent(),
     this.dirty = const Value.absent(),
     this.deletedLocally = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -899,6 +1004,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
     this.createdAt = const Value.absent(),
     this.mesaId = const Value.absent(),
     this.color = const Value.absent(),
+    this.roundSeconds = const Value.absent(),
+    this.rounds = const Value.absent(),
+    this.restSeconds = const Value.absent(),
     this.dirty = const Value.absent(),
     this.deletedLocally = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -921,6 +1029,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
     Expression<DateTime>? createdAt,
     Expression<String>? mesaId,
     Expression<String>? color,
+    Expression<int>? roundSeconds,
+    Expression<int>? rounds,
+    Expression<int>? restSeconds,
     Expression<bool>? dirty,
     Expression<bool>? deletedLocally,
     Expression<int>? rowid,
@@ -937,6 +1048,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
       if (createdAt != null) 'created_at': createdAt,
       if (mesaId != null) 'mesa_id': mesaId,
       if (color != null) 'color': color,
+      if (roundSeconds != null) 'round_seconds': roundSeconds,
+      if (rounds != null) 'rounds': rounds,
+      if (restSeconds != null) 'rest_seconds': restSeconds,
       if (dirty != null) 'dirty': dirty,
       if (deletedLocally != null) 'deleted_locally': deletedLocally,
       if (rowid != null) 'rowid': rowid,
@@ -955,6 +1069,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
       Value<DateTime?>? createdAt,
       Value<String?>? mesaId,
       Value<String?>? color,
+      Value<int?>? roundSeconds,
+      Value<int?>? rounds,
+      Value<int?>? restSeconds,
       Value<bool>? dirty,
       Value<bool>? deletedLocally,
       Value<int>? rowid}) {
@@ -970,6 +1087,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
       createdAt: createdAt ?? this.createdAt,
       mesaId: mesaId ?? this.mesaId,
       color: color ?? this.color,
+      roundSeconds: roundSeconds ?? this.roundSeconds,
+      rounds: rounds ?? this.rounds,
+      restSeconds: restSeconds ?? this.restSeconds,
       dirty: dirty ?? this.dirty,
       deletedLocally: deletedLocally ?? this.deletedLocally,
       rowid: rowid ?? this.rowid,
@@ -1012,6 +1132,15 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
     if (color.present) {
       map['color'] = Variable<String>(color.value);
     }
+    if (roundSeconds.present) {
+      map['round_seconds'] = Variable<int>(roundSeconds.value);
+    }
+    if (rounds.present) {
+      map['rounds'] = Variable<int>(rounds.value);
+    }
+    if (restSeconds.present) {
+      map['rest_seconds'] = Variable<int>(restSeconds.value);
+    }
     if (dirty.present) {
       map['dirty'] = Variable<bool>(dirty.value);
     }
@@ -1038,6 +1167,9 @@ class TournamentsCompanion extends UpdateCompanion<Tournament> {
           ..write('createdAt: $createdAt, ')
           ..write('mesaId: $mesaId, ')
           ..write('color: $color, ')
+          ..write('roundSeconds: $roundSeconds, ')
+          ..write('rounds: $rounds, ')
+          ..write('restSeconds: $restSeconds, ')
           ..write('dirty: $dirty, ')
           ..write('deletedLocally: $deletedLocally, ')
           ..write('rowid: $rowid')
@@ -2000,6 +2132,22 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, MatchRow> {
   late final GeneratedColumn<int> mesaOrder = GeneratedColumn<int>(
       'mesa_order', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _homeFoulsMeta =
+      const VerificationMeta('homeFouls');
+  @override
+  late final GeneratedColumn<int> homeFouls = GeneratedColumn<int>(
+      'home_fouls', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _awayFoulsMeta =
+      const VerificationMeta('awayFouls');
+  @override
+  late final GeneratedColumn<int> awayFouls = GeneratedColumn<int>(
+      'away_fouls', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -2040,6 +2188,8 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, MatchRow> {
         round,
         matchNumber,
         mesaOrder,
+        homeFouls,
+        awayFouls,
         createdAt,
         dirty,
         deletedLocally
@@ -2133,6 +2283,14 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, MatchRow> {
       context.handle(_mesaOrderMeta,
           mesaOrder.isAcceptableOrUnknown(data['mesa_order']!, _mesaOrderMeta));
     }
+    if (data.containsKey('home_fouls')) {
+      context.handle(_homeFoulsMeta,
+          homeFouls.isAcceptableOrUnknown(data['home_fouls']!, _homeFoulsMeta));
+    }
+    if (data.containsKey('away_fouls')) {
+      context.handle(_awayFoulsMeta,
+          awayFouls.isAcceptableOrUnknown(data['away_fouls']!, _awayFoulsMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -2182,6 +2340,10 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, MatchRow> {
           .read(DriftSqlType.int, data['${effectivePrefix}match_number']),
       mesaOrder: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}mesa_order']),
+      homeFouls: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}home_fouls'])!,
+      awayFouls: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}away_fouls'])!,
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
       dirty: attachedDatabase.typeMapping
@@ -2215,6 +2377,10 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
   /// todas las categorías de la mesa. Lo asigna MesaScheduleService, nunca
   /// el usuario. null = sin turno (los BYE, o datos anteriores a la v6).
   final int? mesaOrder;
+
+  /// Faltas de cada competidor en este encuentro (3 = descalificado).
+  final int homeFouls;
+  final int awayFouls;
   final DateTime? createdAt;
   final bool dirty;
   final bool deletedLocally;
@@ -2232,6 +2398,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
       this.round,
       this.matchNumber,
       this.mesaOrder,
+      required this.homeFouls,
+      required this.awayFouls,
       this.createdAt,
       required this.dirty,
       required this.deletedLocally});
@@ -2263,6 +2431,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
     if (!nullToAbsent || mesaOrder != null) {
       map['mesa_order'] = Variable<int>(mesaOrder);
     }
+    map['home_fouls'] = Variable<int>(homeFouls);
+    map['away_fouls'] = Variable<int>(awayFouls);
     if (!nullToAbsent || createdAt != null) {
       map['created_at'] = Variable<DateTime>(createdAt);
     }
@@ -2297,6 +2467,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
       mesaOrder: mesaOrder == null && nullToAbsent
           ? const Value.absent()
           : Value(mesaOrder),
+      homeFouls: Value(homeFouls),
+      awayFouls: Value(awayFouls),
       createdAt: createdAt == null && nullToAbsent
           ? const Value.absent()
           : Value(createdAt),
@@ -2322,6 +2494,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
       round: serializer.fromJson<String?>(json['round']),
       matchNumber: serializer.fromJson<int?>(json['matchNumber']),
       mesaOrder: serializer.fromJson<int?>(json['mesaOrder']),
+      homeFouls: serializer.fromJson<int>(json['homeFouls']),
+      awayFouls: serializer.fromJson<int>(json['awayFouls']),
       createdAt: serializer.fromJson<DateTime?>(json['createdAt']),
       dirty: serializer.fromJson<bool>(json['dirty']),
       deletedLocally: serializer.fromJson<bool>(json['deletedLocally']),
@@ -2344,6 +2518,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
       'round': serializer.toJson<String?>(round),
       'matchNumber': serializer.toJson<int?>(matchNumber),
       'mesaOrder': serializer.toJson<int?>(mesaOrder),
+      'homeFouls': serializer.toJson<int>(homeFouls),
+      'awayFouls': serializer.toJson<int>(awayFouls),
       'createdAt': serializer.toJson<DateTime?>(createdAt),
       'dirty': serializer.toJson<bool>(dirty),
       'deletedLocally': serializer.toJson<bool>(deletedLocally),
@@ -2364,6 +2540,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
           Value<String?> round = const Value.absent(),
           Value<int?> matchNumber = const Value.absent(),
           Value<int?> mesaOrder = const Value.absent(),
+          int? homeFouls,
+          int? awayFouls,
           Value<DateTime?> createdAt = const Value.absent(),
           bool? dirty,
           bool? deletedLocally}) =>
@@ -2381,6 +2559,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
         round: round.present ? round.value : this.round,
         matchNumber: matchNumber.present ? matchNumber.value : this.matchNumber,
         mesaOrder: mesaOrder.present ? mesaOrder.value : this.mesaOrder,
+        homeFouls: homeFouls ?? this.homeFouls,
+        awayFouls: awayFouls ?? this.awayFouls,
         createdAt: createdAt.present ? createdAt.value : this.createdAt,
         dirty: dirty ?? this.dirty,
         deletedLocally: deletedLocally ?? this.deletedLocally,
@@ -2412,6 +2592,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
       matchNumber:
           data.matchNumber.present ? data.matchNumber.value : this.matchNumber,
       mesaOrder: data.mesaOrder.present ? data.mesaOrder.value : this.mesaOrder,
+      homeFouls: data.homeFouls.present ? data.homeFouls.value : this.homeFouls,
+      awayFouls: data.awayFouls.present ? data.awayFouls.value : this.awayFouls,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       dirty: data.dirty.present ? data.dirty.value : this.dirty,
       deletedLocally: data.deletedLocally.present
@@ -2436,6 +2618,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
           ..write('round: $round, ')
           ..write('matchNumber: $matchNumber, ')
           ..write('mesaOrder: $mesaOrder, ')
+          ..write('homeFouls: $homeFouls, ')
+          ..write('awayFouls: $awayFouls, ')
           ..write('createdAt: $createdAt, ')
           ..write('dirty: $dirty, ')
           ..write('deletedLocally: $deletedLocally')
@@ -2458,6 +2642,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
       round,
       matchNumber,
       mesaOrder,
+      homeFouls,
+      awayFouls,
       createdAt,
       dirty,
       deletedLocally);
@@ -2478,6 +2664,8 @@ class MatchRow extends DataClass implements Insertable<MatchRow> {
           other.round == this.round &&
           other.matchNumber == this.matchNumber &&
           other.mesaOrder == this.mesaOrder &&
+          other.homeFouls == this.homeFouls &&
+          other.awayFouls == this.awayFouls &&
           other.createdAt == this.createdAt &&
           other.dirty == this.dirty &&
           other.deletedLocally == this.deletedLocally);
@@ -2497,6 +2685,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
   final Value<String?> round;
   final Value<int?> matchNumber;
   final Value<int?> mesaOrder;
+  final Value<int> homeFouls;
+  final Value<int> awayFouls;
   final Value<DateTime?> createdAt;
   final Value<bool> dirty;
   final Value<bool> deletedLocally;
@@ -2515,6 +2705,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
     this.round = const Value.absent(),
     this.matchNumber = const Value.absent(),
     this.mesaOrder = const Value.absent(),
+    this.homeFouls = const Value.absent(),
+    this.awayFouls = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.dirty = const Value.absent(),
     this.deletedLocally = const Value.absent(),
@@ -2534,6 +2726,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
     this.round = const Value.absent(),
     this.matchNumber = const Value.absent(),
     this.mesaOrder = const Value.absent(),
+    this.homeFouls = const Value.absent(),
+    this.awayFouls = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.dirty = const Value.absent(),
     this.deletedLocally = const Value.absent(),
@@ -2559,6 +2753,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
     Expression<String>? round,
     Expression<int>? matchNumber,
     Expression<int>? mesaOrder,
+    Expression<int>? homeFouls,
+    Expression<int>? awayFouls,
     Expression<DateTime>? createdAt,
     Expression<bool>? dirty,
     Expression<bool>? deletedLocally,
@@ -2578,6 +2774,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
       if (round != null) 'round': round,
       if (matchNumber != null) 'match_number': matchNumber,
       if (mesaOrder != null) 'mesa_order': mesaOrder,
+      if (homeFouls != null) 'home_fouls': homeFouls,
+      if (awayFouls != null) 'away_fouls': awayFouls,
       if (createdAt != null) 'created_at': createdAt,
       if (dirty != null) 'dirty': dirty,
       if (deletedLocally != null) 'deleted_locally': deletedLocally,
@@ -2599,6 +2797,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
       Value<String?>? round,
       Value<int?>? matchNumber,
       Value<int?>? mesaOrder,
+      Value<int>? homeFouls,
+      Value<int>? awayFouls,
       Value<DateTime?>? createdAt,
       Value<bool>? dirty,
       Value<bool>? deletedLocally,
@@ -2617,6 +2817,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
       round: round ?? this.round,
       matchNumber: matchNumber ?? this.matchNumber,
       mesaOrder: mesaOrder ?? this.mesaOrder,
+      homeFouls: homeFouls ?? this.homeFouls,
+      awayFouls: awayFouls ?? this.awayFouls,
       createdAt: createdAt ?? this.createdAt,
       dirty: dirty ?? this.dirty,
       deletedLocally: deletedLocally ?? this.deletedLocally,
@@ -2666,6 +2868,12 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
     if (mesaOrder.present) {
       map['mesa_order'] = Variable<int>(mesaOrder.value);
     }
+    if (homeFouls.present) {
+      map['home_fouls'] = Variable<int>(homeFouls.value);
+    }
+    if (awayFouls.present) {
+      map['away_fouls'] = Variable<int>(awayFouls.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -2697,6 +2905,8 @@ class MatchesCompanion extends UpdateCompanion<MatchRow> {
           ..write('round: $round, ')
           ..write('matchNumber: $matchNumber, ')
           ..write('mesaOrder: $mesaOrder, ')
+          ..write('homeFouls: $homeFouls, ')
+          ..write('awayFouls: $awayFouls, ')
           ..write('createdAt: $createdAt, ')
           ..write('dirty: $dirty, ')
           ..write('deletedLocally: $deletedLocally, ')
@@ -4586,6 +4796,9 @@ typedef $$TournamentsTableCreateCompanionBuilder = TournamentsCompanion
   Value<DateTime?> createdAt,
   Value<String?> mesaId,
   Value<String?> color,
+  Value<int?> roundSeconds,
+  Value<int?> rounds,
+  Value<int?> restSeconds,
   Value<bool> dirty,
   Value<bool> deletedLocally,
   Value<int> rowid,
@@ -4603,6 +4816,9 @@ typedef $$TournamentsTableUpdateCompanionBuilder = TournamentsCompanion
   Value<DateTime?> createdAt,
   Value<String?> mesaId,
   Value<String?> color,
+  Value<int?> roundSeconds,
+  Value<int?> rounds,
+  Value<int?> restSeconds,
   Value<bool> dirty,
   Value<bool> deletedLocally,
   Value<int> rowid,
@@ -4649,6 +4865,15 @@ class $$TournamentsTableFilterComposer
 
   ColumnFilters<String> get color => $composableBuilder(
       column: $table.color, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get roundSeconds => $composableBuilder(
+      column: $table.roundSeconds, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get rounds => $composableBuilder(
+      column: $table.rounds, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get restSeconds => $composableBuilder(
+      column: $table.restSeconds, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<bool> get dirty => $composableBuilder(
       column: $table.dirty, builder: (column) => ColumnFilters(column));
@@ -4700,6 +4925,16 @@ class $$TournamentsTableOrderingComposer
   ColumnOrderings<String> get color => $composableBuilder(
       column: $table.color, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get roundSeconds => $composableBuilder(
+      column: $table.roundSeconds,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get rounds => $composableBuilder(
+      column: $table.rounds, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get restSeconds => $composableBuilder(
+      column: $table.restSeconds, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<bool> get dirty => $composableBuilder(
       column: $table.dirty, builder: (column) => ColumnOrderings(column));
 
@@ -4750,6 +4985,15 @@ class $$TournamentsTableAnnotationComposer
   GeneratedColumn<String> get color =>
       $composableBuilder(column: $table.color, builder: (column) => column);
 
+  GeneratedColumn<int> get roundSeconds => $composableBuilder(
+      column: $table.roundSeconds, builder: (column) => column);
+
+  GeneratedColumn<int> get rounds =>
+      $composableBuilder(column: $table.rounds, builder: (column) => column);
+
+  GeneratedColumn<int> get restSeconds => $composableBuilder(
+      column: $table.restSeconds, builder: (column) => column);
+
   GeneratedColumn<bool> get dirty =>
       $composableBuilder(column: $table.dirty, builder: (column) => column);
 
@@ -4791,6 +5035,9 @@ class $$TournamentsTableTableManager extends RootTableManager<
             Value<DateTime?> createdAt = const Value.absent(),
             Value<String?> mesaId = const Value.absent(),
             Value<String?> color = const Value.absent(),
+            Value<int?> roundSeconds = const Value.absent(),
+            Value<int?> rounds = const Value.absent(),
+            Value<int?> restSeconds = const Value.absent(),
             Value<bool> dirty = const Value.absent(),
             Value<bool> deletedLocally = const Value.absent(),
             Value<int> rowid = const Value.absent(),
@@ -4807,6 +5054,9 @@ class $$TournamentsTableTableManager extends RootTableManager<
             createdAt: createdAt,
             mesaId: mesaId,
             color: color,
+            roundSeconds: roundSeconds,
+            rounds: rounds,
+            restSeconds: restSeconds,
             dirty: dirty,
             deletedLocally: deletedLocally,
             rowid: rowid,
@@ -4823,6 +5073,9 @@ class $$TournamentsTableTableManager extends RootTableManager<
             Value<DateTime?> createdAt = const Value.absent(),
             Value<String?> mesaId = const Value.absent(),
             Value<String?> color = const Value.absent(),
+            Value<int?> roundSeconds = const Value.absent(),
+            Value<int?> rounds = const Value.absent(),
+            Value<int?> restSeconds = const Value.absent(),
             Value<bool> dirty = const Value.absent(),
             Value<bool> deletedLocally = const Value.absent(),
             Value<int> rowid = const Value.absent(),
@@ -4839,6 +5092,9 @@ class $$TournamentsTableTableManager extends RootTableManager<
             createdAt: createdAt,
             mesaId: mesaId,
             color: color,
+            roundSeconds: roundSeconds,
+            rounds: rounds,
+            restSeconds: restSeconds,
             dirty: dirty,
             deletedLocally: deletedLocally,
             rowid: rowid,
@@ -5304,6 +5560,8 @@ typedef $$MatchesTableCreateCompanionBuilder = MatchesCompanion Function({
   Value<String?> round,
   Value<int?> matchNumber,
   Value<int?> mesaOrder,
+  Value<int> homeFouls,
+  Value<int> awayFouls,
   Value<DateTime?> createdAt,
   Value<bool> dirty,
   Value<bool> deletedLocally,
@@ -5323,6 +5581,8 @@ typedef $$MatchesTableUpdateCompanionBuilder = MatchesCompanion Function({
   Value<String?> round,
   Value<int?> matchNumber,
   Value<int?> mesaOrder,
+  Value<int> homeFouls,
+  Value<int> awayFouls,
   Value<DateTime?> createdAt,
   Value<bool> dirty,
   Value<bool> deletedLocally,
@@ -5378,6 +5638,12 @@ class $$MatchesTableFilterComposer
 
   ColumnFilters<int> get mesaOrder => $composableBuilder(
       column: $table.mesaOrder, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get homeFouls => $composableBuilder(
+      column: $table.homeFouls, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get awayFouls => $composableBuilder(
+      column: $table.awayFouls, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -5443,6 +5709,12 @@ class $$MatchesTableOrderingComposer
   ColumnOrderings<int> get mesaOrder => $composableBuilder(
       column: $table.mesaOrder, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get homeFouls => $composableBuilder(
+      column: $table.homeFouls, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get awayFouls => $composableBuilder(
+      column: $table.awayFouls, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -5502,6 +5774,12 @@ class $$MatchesTableAnnotationComposer
   GeneratedColumn<int> get mesaOrder =>
       $composableBuilder(column: $table.mesaOrder, builder: (column) => column);
 
+  GeneratedColumn<int> get homeFouls =>
+      $composableBuilder(column: $table.homeFouls, builder: (column) => column);
+
+  GeneratedColumn<int> get awayFouls =>
+      $composableBuilder(column: $table.awayFouls, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -5548,6 +5826,8 @@ class $$MatchesTableTableManager extends RootTableManager<
             Value<String?> round = const Value.absent(),
             Value<int?> matchNumber = const Value.absent(),
             Value<int?> mesaOrder = const Value.absent(),
+            Value<int> homeFouls = const Value.absent(),
+            Value<int> awayFouls = const Value.absent(),
             Value<DateTime?> createdAt = const Value.absent(),
             Value<bool> dirty = const Value.absent(),
             Value<bool> deletedLocally = const Value.absent(),
@@ -5567,6 +5847,8 @@ class $$MatchesTableTableManager extends RootTableManager<
             round: round,
             matchNumber: matchNumber,
             mesaOrder: mesaOrder,
+            homeFouls: homeFouls,
+            awayFouls: awayFouls,
             createdAt: createdAt,
             dirty: dirty,
             deletedLocally: deletedLocally,
@@ -5586,6 +5868,8 @@ class $$MatchesTableTableManager extends RootTableManager<
             Value<String?> round = const Value.absent(),
             Value<int?> matchNumber = const Value.absent(),
             Value<int?> mesaOrder = const Value.absent(),
+            Value<int> homeFouls = const Value.absent(),
+            Value<int> awayFouls = const Value.absent(),
             Value<DateTime?> createdAt = const Value.absent(),
             Value<bool> dirty = const Value.absent(),
             Value<bool> deletedLocally = const Value.absent(),
@@ -5605,6 +5889,8 @@ class $$MatchesTableTableManager extends RootTableManager<
             round: round,
             matchNumber: matchNumber,
             mesaOrder: mesaOrder,
+            homeFouls: homeFouls,
+            awayFouls: awayFouls,
             createdAt: createdAt,
             dirty: dirty,
             deletedLocally: deletedLocally,

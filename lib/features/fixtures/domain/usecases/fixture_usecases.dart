@@ -16,7 +16,6 @@ class GenerateFixtureUseCase {
   const GenerateFixtureUseCase(this.repository);
 
   /// Genera el fixture según la modalidad:
-  /// - groups: todos contra todos dentro de grupos
   /// - elimination: cuadro eliminatorio directo
   /// - league: todos contra todos (round-robin completo)
   Future<Either<Failure, List<MatchEntity>>> call({
@@ -25,53 +24,26 @@ class GenerateFixtureUseCase {
     required List<String> playerIds,
     required List<String> playerNames,
     int timesPlayed = 1,
-    int numberOfGroups = 0,
-    List<List<String>>? manualGroups,
     List<String>? manualBracketOrder,
   }) {
-    _validateInputs(playerIds, mode, timesPlayed, numberOfGroups, manualGroups,
-        manualBracketOrder);
+    _validateInputs(playerIds, mode, timesPlayed, manualBracketOrder);
     return repository.generateFixture(
       tournamentId: tournamentId,
       mode: mode,
       playerIds: playerIds,
       playerNames: playerNames,
       timesPlayed: timesPlayed,
-      numberOfGroups: numberOfGroups,
-      manualGroups: manualGroups,
       manualBracketOrder: manualBracketOrder,
     );
   }
 
-  void _validateInputs(
-      List<String> playerIds,
-      String mode,
-      int timesPlayed,
-      int numberOfGroups,
-      List<List<String>>? manualGroups,
+  void _validateInputs(List<String> playerIds, String mode, int timesPlayed,
       List<String>? manualBracketOrder) {
     if (playerIds.length < 2) {
       throw ArgumentError('Se necesitan al menos 2 participantes');
     }
     if (mode == AppConstants.tournamentModeLeague && timesPlayed < 1) {
       throw ArgumentError('El número de veces jugadas debe ser al menos 1');
-    }
-    if (mode == AppConstants.tournamentModeGroups) {
-      if (manualGroups != null) {
-        final assigned = manualGroups.expand((g) => g).toSet();
-        if (assigned.length < playerIds.length) {
-          throw ArgumentError(
-              'Hay participantes sin asignar a un grupo');
-        }
-      } else if (numberOfGroups > 0) {
-        if (numberOfGroups > playerIds.length) {
-          throw ArgumentError('No puede haber más grupos que participantes');
-        }
-        if (playerIds.length / numberOfGroups < 2) {
-          throw ArgumentError(
-              'Muy pocos participantes para $numberOfGroups grupos (cada grupo necesita al menos 2)');
-        }
-      }
     }
     if (mode == AppConstants.tournamentModeElimination &&
         manualBracketOrder != null) {

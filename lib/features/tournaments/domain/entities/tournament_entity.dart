@@ -4,7 +4,7 @@ import '../../../../core/constants/app_constants.dart';
 class TournamentEntity extends Equatable {
   final String id;
   final String name;
-  final String mode; // groups | elimination | league
+  final String mode; // elimination | league
   final String status; // draft | active | finished | cancelled
   final String? description;
   final DateTime startDate;
@@ -18,6 +18,22 @@ class TournamentEntity extends Equatable {
   /// Color de la categoría, '#RRGGBB' (ver CategoryColors).
   final String? color;
 
+  /// Cronómetro: duración de cada round (segundos) y cantidad de rounds.
+  /// null en categorías anteriores (ver [clockRoundSeconds]/[clockRounds]).
+  final int? roundSeconds;
+  final int? rounds;
+
+  /// Descanso entre rounds (segundos); solo aplica con más de un round.
+  final int? restSeconds;
+
+  static const int defaultRoundSeconds = 180;
+  static const int defaultRounds = 1;
+  static const int defaultRestSeconds = 60;
+
+  int get clockRoundSeconds => roundSeconds ?? defaultRoundSeconds;
+  int get clockRounds => rounds ?? defaultRounds;
+  int get clockRestSeconds => restSeconds ?? defaultRestSeconds;
+
   const TournamentEntity({
     required this.id,
     required this.name,
@@ -30,6 +46,9 @@ class TournamentEntity extends Equatable {
     this.createdAt,
     this.mesaId,
     this.color,
+    this.roundSeconds,
+    this.rounds,
+    this.restSeconds,
   });
 
   TournamentEntity copyWith({
@@ -40,6 +59,9 @@ class TournamentEntity extends Equatable {
     DateTime? startDate,
     DateTime? endDate,
     String? color,
+    int? roundSeconds,
+    int? rounds,
+    int? restSeconds,
   }) =>
       TournamentEntity(
         id: id,
@@ -53,6 +75,9 @@ class TournamentEntity extends Equatable {
         createdAt: createdAt,
         mesaId: mesaId,
         color: color ?? this.color,
+        roundSeconds: roundSeconds ?? this.roundSeconds,
+        rounds: rounds ?? this.rounds,
+        restSeconds: restSeconds ?? this.restSeconds,
       );
 
   bool get isDraft => status == AppConstants.statusDraft;
@@ -61,8 +86,6 @@ class TournamentEntity extends Equatable {
 
   String get modeLabel {
     switch (mode) {
-      case AppConstants.tournamentModeGroups:
-        return 'Por grupos';
       case AppConstants.tournamentModeElimination:
         return 'Eliminación simple';
       case AppConstants.tournamentModeLeague:
@@ -89,5 +112,6 @@ class TournamentEntity extends Equatable {
 
   @override
   List<Object?> get props =>
-      [id, name, mode, status, description, startDate, endDate, createdBy, createdAt, mesaId, color];
+      [id, name, mode, status, description, startDate, endDate, createdBy, createdAt, mesaId, color,
+        roundSeconds, rounds, restSeconds];
 }

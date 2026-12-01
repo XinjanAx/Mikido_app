@@ -9,10 +9,9 @@ import '../../../../core/widgets/loading_widget.dart';
 import '../../../tournaments/presentation/providers/tournament_provider.dart';
 import '../providers/fixture_provider.dart';
 import '../widgets/bracket_widget.dart';
-import '../widgets/group_table_widget.dart';
 
-/// Vista gráfica del fixture: cuadro eliminatorio, tablas por grupo o
-/// jornadas de liga, según la modalidad del torneo (se obtiene sola, no
+/// Vista gráfica del fixture: cuadro eliminatorio o jornadas de liga,
+/// según la modalidad del torneo (se obtiene sola, no
 /// hace falta pasarla).
 class BracketScreen extends ConsumerWidget {
   final String tournamentId;
@@ -50,8 +49,6 @@ class BracketScreen extends ConsumerWidget {
     switch (mode) {
       case AppConstants.tournamentModeElimination:
         return 'Cuadro de eliminatorias';
-      case AppConstants.tournamentModeGroups:
-        return 'Tablas de grupo';
       default:
         return 'Jornadas';
     }
@@ -70,83 +67,12 @@ class BracketScreen extends ConsumerWidget {
       );
     }
 
-    switch (mode) {
-      case AppConstants.tournamentModeElimination:
-        return BracketWidget(
-            matches: state.matches, tournamentName: tournamentName);
-
-      case AppConstants.tournamentModeGroups:
-        return _GroupsView(matchesByRound: state.matchesByRound);
-
-      case AppConstants.tournamentModeLeague:
-        return _LeagueView(matchesByRound: state.matchesByRound);
-
-      default:
-        return BracketWidget(
-            matches: state.matches, tournamentName: tournamentName);
+    // Eliminación: la llave. Liga (y cualquier categoría vieja): jornadas.
+    if (mode == AppConstants.tournamentModeElimination) {
+      return BracketWidget(
+          matches: state.matches, tournamentName: tournamentName);
     }
-  }
-}
-
-// ─── Vista de grupos ────────────────────────────────────────────────
-
-class _GroupsView extends StatelessWidget {
-  final Map<String, List<dynamic>> matchesByRound;
-
-  const _GroupsView({required this.matchesByRound});
-
-  @override
-  Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Column(
-        children: [
-          const TabBar(
-            tabs: [
-              Tab(text: 'Tablas'),
-              Tab(text: 'Partidos'),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                // Tab 1: Tablas por grupo
-                ListView(
-                  padding: const EdgeInsets.only(top: 8, bottom: 24),
-                  children: matchesByRound.entries.map((entry) {
-                    return GroupTableWidget(
-                      groupName: entry.key,
-                      matches: List.from(entry.value),
-                    );
-                  }).toList(),
-                ),
-
-                // Tab 2: Partidos por grupo
-                ListView(
-                  padding: const EdgeInsets.only(top: 8, bottom: 24),
-                  children: matchesByRound.entries.expand((entry) {
-                    return [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                        child: Text(
-                          entry.key,
-                          style: const TextStyle(
-                            color: AppColors.accent,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      ...entry.value.map((m) => _SimpleMatchTile(match: m)),
-                    ];
-                  }).toList(),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+    return _LeagueView(matchesByRound: state.matchesByRound);
   }
 }
 

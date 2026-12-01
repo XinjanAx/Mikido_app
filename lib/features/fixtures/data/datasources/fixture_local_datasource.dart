@@ -40,6 +40,8 @@ class FixtureLocalDataSourceImpl implements FixtureLocalDataSource {
         matchNumber: row.matchNumber,
         createdAt: row.createdAt,
         mesaOrder: row.mesaOrder,
+        homeFouls: row.homeFouls,
+        awayFouls: row.awayFouls,
       );
 
   @override
@@ -93,6 +95,8 @@ class FixtureLocalDataSourceImpl implements FixtureLocalDataSource {
       matchNumber: Value(match.matchNumber),
       createdAt: Value(match.createdAt),
       mesaOrder: Value(match.mesaOrder),
+      homeFouls: Value(match.homeFouls),
+      awayFouls: Value(match.awayFouls),
       dirty: Value(dirty),
     ));
   }

@@ -14,6 +14,9 @@ class TournamentModel extends TournamentEntity {
     super.createdAt,
     super.mesaId,
     super.color,
+    super.roundSeconds,
+    super.rounds,
+    super.restSeconds,
   });
 
   factory TournamentModel.fromJson(Map<String, dynamic> json) {
@@ -31,6 +34,9 @@ class TournamentModel extends TournamentEntity {
           : null,
       mesaId: json['mesa_id'] as String?,
       color: json['color'] as String?,
+      roundSeconds: (json['round_seconds'] as num?)?.toInt(),
+      rounds: (json['rounds'] as num?)?.toInt(),
+      restSeconds: (json['rest_seconds'] as num?)?.toInt(),
     );
   }
 
@@ -45,6 +51,9 @@ class TournamentModel extends TournamentEntity {
         'created_by': createdBy,
         'mesa_id': mesaId,
         'color': color,
+        'round_seconds': roundSeconds,
+        'rounds': rounds,
+        'rest_seconds': restSeconds,
       };
 
   Map<String, dynamic> toInsertJson() {
@@ -65,5 +74,8 @@ class TournamentModel extends TournamentEntity {
         createdAt: e.createdAt,
         mesaId: e.mesaId,
         color: e.color,
+        roundSeconds: e.roundSeconds,
+        rounds: e.rounds,
+        restSeconds: e.restSeconds,
       );
 }

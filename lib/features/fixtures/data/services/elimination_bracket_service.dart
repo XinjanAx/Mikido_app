@@ -76,7 +76,8 @@ class EliminationBracketService {
     final winners = roundMatches.where((m) {
       return m.homeScore != null && m.awayScore != null;
     }).map((m) {
-      if (m.homeScore! > m.awayScore!) {
+      // BYE: siempre avanza el participante real (nunca "BYE").
+      if (m.isBye || m.homeScore! > m.awayScore!) {
         return (id: m.homePlayerId, name: m.homePlayerName);
       } else {
         return (id: m.awayPlayerId, name: m.awayPlayerName);

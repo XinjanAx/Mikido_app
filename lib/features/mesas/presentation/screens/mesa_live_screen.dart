@@ -1,5 +1,9 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -12,14 +16,23 @@ import '../../../../core/widgets/loading_widget.dart';
 import '../../../../core/widgets/theme_toggle_button.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../fixtures/domain/entities/match_entity.dart';
+import '../../../fixtures/domain/services/foul_rules.dart';
+import '../../../fixtures/presentation/providers/fixture_provider.dart'
+    show
+        disqualifiedPlayersProvider,
+        fixtureLocalDataSourceProvider,
+        fixtureProvider,
+        foulServiceProvider;
 import '../../../fixtures/presentation/services/match_result_flow.dart';
 import '../../../players/presentation/providers/player_provider.dart'
     show playerAcronymsProvider, playerGuildsProvider, nameWithAcronym;
 import '../../../fixtures/presentation/widgets/match_card_widget.dart'
     show MesaTurnBadge;
+import '../../../tournaments/domain/entities/tournament_entity.dart';
 import '../../../tournaments/presentation/providers/tournament_provider.dart';
 import '../../../tournaments/presentation/widgets/category_color_widgets.dart';
 import '../providers/mesa_provider.dart';
+import '../widgets/match_clock.dart';
 import '../widgets/web_qr_panel.dart';
 
 /// Mesa en vivo: la forma normal de registrar resultados (solo admin).
@@ -33,8 +46,9 @@ import '../widgets/web_qr_panel.dart';
 /// Las correcciones de encuentros ya jugados se hacen en Encuentros de la
 /// categoría. Las reglas de guardado (sin empates en eliminación, avance de
 /// ronda con confirmación) son las mismas: submitMatchResult.
-/// Por debajo de este ancho (celular) el "VS" va arriba de las esquinas.
-const double _narrowCardWidth = 520;
+/// Por debajo de este ancho del recuadro se usa la vista de celular (reloj y
+/// VS arriba de las esquinas, número y categoría en una línea).
+const double _narrowCardWidth = 700;
 
 class MesaLiveScreen extends ConsumerStatefulWidget {
   final String mesaId;
@@ -54,10 +68,148 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
   bool _isSaving = false;
   final _saveFocus = FocusNode(canRequestFocus: false, skipTraversal: true);
 
+  /// Cronómetro del encuentro actual (se crea uno nuevo por encuentro con
+  /// la configuración de su categoría).
+  MatchClockController? _clock;
+
+  /// true si en este encuentro se editó el reloj solo para él (no seguir
+  /// la configuración de la categoría).
+  bool _clockOverridden = false;
+
+  /// Pantalla completa del encuentro actual (solo escritorio).
+  bool _fullscreen = false;
+
+  /// Ancho "de diseño" del recuadro en pantalla completa: se dibuja a este
+  /// ancho y se escala entero para llenar la pantalla, así letras, reloj y
+  /// botones crecen en proporción y la distribución no cambia.
+  static const double _fullscreenDesignWidth = 900;
+
+  static bool get _isDesktop =>
+      !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  Future<void> _setFullscreen(bool value) async {
+    if (_fullscreen == value) return;
+    if (mounted) setState(() => _fullscreen = value);
+    if (_isDesktop) {
+      try {
+        await windowManager.setFullScreen(value);
+      } catch (_) {
+        // Sin control de ventana: igual se ve solo el recuadro.
+      }
+    }
+  }
+
   @override
   void dispose() {
     _saveFocus.dispose();
+    _clock?.dispose();
+    if (_fullscreen && _isDesktop) {
+      windowManager.setFullScreen(false);
+    }
     super.dispose();
+  }
+
+  /// Desecha un controlador después del frame (el widget del reloj todavía
+  /// lo escucha durante este build).
+  void _disposeLater(MatchClockController? c) {
+    if (c == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.dispose());
+  }
+
+  /// Cronómetro para [category]: lo crea si no hay, y si la categoría
+  /// cambió su configuración mientras el reloj no arrancó, la toma.
+  MatchClockController _clockFor(TournamentEntity? category) {
+    final seconds =
+        category?.clockRoundSeconds ?? TournamentEntity.defaultRoundSeconds;
+    final rounds = category?.clockRounds ?? TournamentEntity.defaultRounds;
+    final rest =
+        category?.clockRestSeconds ?? TournamentEntity.defaultRestSeconds;
+    final current = _clock;
+    if (current != null &&
+        (_clockOverridden ||
+            !current.isPristine ||
+            (current.roundSeconds == seconds &&
+                current.rounds == rounds &&
+                current.restSeconds == rest))) {
+      return current;
+    }
+    _disposeLater(current);
+    return _clock = MatchClockController(
+        roundSeconds: seconds, rounds: rounds, restSeconds: rest);
+  }
+
+  /// Hay algo que se perdería al salir: marcador sin guardar o el reloj
+  /// ya arrancado (las faltas no: se guardan al marcarlas).
+  bool get _hasUnsavedWork =>
+      _home != 0 || _away != 0 || (_clock != null && !_clock!.isPristine);
+
+  /// Botón atrás del celular o flecha de la barra: si hay algo sin
+  /// guardar, avisa antes de salir.
+  Future<void> _confirmLeave() async {
+    final ok = await _confirm(
+      title: '¿Salir de Mesa en vivo?',
+      icon: Icons.warning_amber_rounded,
+      color: AppColors.warning,
+      body: const TextSpan(children: [
+        TextSpan(text: 'Si sales se '),
+        TextSpan(
+          text: 'pierde',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        TextSpan(text: ' el puntaje y el tiempo del cronómetro.'),
+      ]),
+      confirmLabel: 'Salir',
+    );
+    if (!ok || !mounted) return;
+    _clock?.reset(); // detiene el reloj
+    _home = 0;
+    _away = 0;
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _editClock(TournamentEntity? category) async {
+    final clock = _clock;
+    if (clock == null) return;
+    final result = await showClockEditDialog(
+      context,
+      roundSeconds: clock.roundSeconds,
+      rounds: clock.rounds,
+      restSeconds: clock.restSeconds,
+      categoryName: category?.name ?? 'la categoría',
+    );
+    if (result == null || !mounted) return;
+    clock.configure(
+      roundSeconds: result.roundSeconds,
+      rounds: result.rounds,
+      restSeconds: result.restSeconds,
+    );
+    if (result.forCategory && category != null) {
+      _clockOverridden = false;
+      await ref.read(tournamentsProvider.notifier).updateTournament(
+            category.copyWith(
+              roundSeconds: result.roundSeconds,
+              rounds: result.rounds,
+              restSeconds: result.restSeconds,
+            ),
+          );
+    } else {
+      _clockOverridden = true;
+    }
+  }
+
+  Future<void> _resetClock() async {
+    final clock = _clock;
+    if (clock == null) return;
+    final ok = await _confirm(
+      title: 'Reiniciar cronómetro',
+      icon: Icons.restart_alt,
+      color: AppColors.warning,
+      body: TextSpan(
+          text: 'Vuelve al round 1 con ${formatDuration(clock.roundSeconds)}, '
+              'detenido.'),
+      confirmLabel: 'Reiniciar',
+    );
+    if (ok && mounted) clock.reset();
   }
 
   @override
@@ -76,127 +228,204 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
       _currentId = current?.id;
       _home = 0;
       _away = 0;
+      // Cronómetro nuevo para el encuentro nuevo.
+      _disposeLater(_clock);
+      _clock = null;
+      _clockOverridden = false;
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${mesa?.name ?? 'Mesa'} · En vivo'),
-            // Regla de operación: la cola se calcula en el dispositivo y se
-            // sincroniza después; con dos dispositivos cargando la misma
-            // mesa ambos verían el mismo "actual".
-            Row(
-              children: [
-                const Icon(Icons.phonelink_lock,
-                    size: 13, color: AppColors.warning),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    'Usar un solo dispositivo por mesa',
-                    style: AppTextStyles.labelSmall.copyWith(
-                      color: AppColors.warning,
-                      fontWeight: FontWeight.w600,
+    // Pantalla completa (escritorio): solo el recuadro del encuentro,
+    // escalado entero —letras incluidas— para ocupar toda la pantalla.
+    if (_fullscreen) {
+      if (current != null && isAdmin) {
+        return PopScope(
+          canPop: false,
+          // Atrás / Esc: primero se sale de pantalla completa.
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _setFullscreen(false);
+          },
+          child: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  _setFullscreen(false),
+            },
+            child: Focus(
+              autofocus: true,
+              child: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.contain,
+                      child: SizedBox(
+                        width: _fullscreenDesignWidth,
+                        child: _buildCurrent(current),
+                      ),
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          if (queue.isNotEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(
-                  // Total final (incluye rondas de eliminación por generar).
-                  '${queue.length - pending.length} de '
-                  '${ref.watch(mesaProjectedTotalProvider(widget.mesaId))}',
-                  style: AppTextStyles.bodySmall
-                      .copyWith(color: AppColors.grey400),
                 ),
               ),
             ),
-          IconButton(
-            icon: const Icon(Icons.format_list_numbered),
-            tooltip: 'Orden completo',
-            onPressed: () => context.push(
-                RouteConstants.mesaQueue.replaceAll(':id', widget.mesaId)),
           ),
-          const ThemeToggleButton(),
-        ],
-      ),
-      body: !isAdmin
-          ? const Center(
-              child: Text('Solo un administrador puede usar Mesa en vivo'))
-          : queueAsync.isLoading && queue.isEmpty
-              ? const LoadingWidget(message: 'Cargando mesa...')
-              : current == null
-                  ? _EmptyState(hasMatches: queue.isNotEmpty)
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final wide = constraints.maxWidth >= 900;
-                        final currentPanel = _buildCurrent(current);
-                        final upcomingPanel = _UpcomingList(matches: upcoming);
-                        if (wide) {
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 3,
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.all(16),
-                                  child: currentPanel,
-                                ),
-                              ),
-                              Expanded(
-                                flex: 2,
-                                child: SingleChildScrollView(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(0, 16, 16, 16),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      upcomingPanel,
-                                      // Escritorio: QR de la web de
-                                      // resultados debajo de los siguientes.
-                                      const SizedBox(height: 16),
-                                      const WebQrPanel(horizontal: true),
-                                    ],
+        );
+      }
+      // Ya no hay encuentro (terminó la mesa): se sale solo.
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _setFullscreen(false));
+    }
+
+    // Atrás (botón del celular o flecha): avisa si hay algo sin guardar.
+    // Siempre se intercepta y se decide en el momento: el reloj corre sin
+    // reconstruir la pantalla, así que un canPop calculado acá quedaría
+    // viejo.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_hasUnsavedWork) {
+          _confirmLeave();
+        } else {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${mesa?.name ?? 'Mesa'} · En vivo'),
+              // Regla de operación: la cola se calcula en el dispositivo y se
+              // sincroniza después; con dos dispositivos cargando la misma
+              // mesa ambos verían el mismo "actual".
+              Row(
+                children: [
+                  const Icon(Icons.phonelink_lock,
+                      size: 13, color: AppColors.warning),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      'Usar un solo dispositivo por mesa',
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: AppColors.warning,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            if (queue.isNotEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    // Total final (incluye rondas de eliminación por generar).
+                    '${queue.length - pending.length} de '
+                    '${ref.watch(mesaProjectedTotalProvider(widget.mesaId))}',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.grey400),
+                  ),
+                ),
+              ),
+            IconButton(
+              icon: const Icon(Icons.format_list_numbered),
+              tooltip: 'Orden completo',
+              onPressed: () => context.push(
+                  RouteConstants.mesaQueue.replaceAll(':id', widget.mesaId)),
+            ),
+            const ThemeToggleButton(),
+          ],
+        ),
+        body: !isAdmin
+            ? const Center(
+                child: Text('Solo un administrador puede usar Mesa en vivo'))
+            : queueAsync.isLoading && queue.isEmpty
+                ? const LoadingWidget(message: 'Cargando mesa...')
+                : current == null
+                    ? _EmptyState(hasMatches: queue.isNotEmpty)
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final wide = constraints.maxWidth >= 900;
+                          final bottomInset =
+                              MediaQuery.paddingOf(context).bottom;
+                          // QR generado de la categoría del encuentro actual:
+                          // lleva directo a sus posiciones en la web.
+                          final currentCategory = ref.watch(
+                              tournamentByIdProvider(current.tournamentId));
+                          final qrTarget = CategoryQrTarget(
+                            id: current.tournamentId,
+                            name: currentCategory?.name ?? 'Categoría',
+                          );
+                          final currentPanel = _buildCurrent(current);
+                          final upcomingPanel =
+                              _UpcomingList(matches: upcoming);
+                          if (wide) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 7,
+                                  child: SingleChildScrollView(
+                                    padding: EdgeInsets.fromLTRB(
+                                        16, 16, 16, 16 + bottomInset),
+                                    child: currentPanel,
                                   ),
                                 ),
-                              ),
-                            ],
-                          );
-                        }
-                        return SingleChildScrollView(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              currentPanel,
-                              const SizedBox(height: 16),
-                              upcomingPanel,
-                              // Celular: botón al final que abre el QR.
-                              const SizedBox(height: 16),
-                              OutlinedButton.icon(
-                                onPressed: () => showWebQrDialog(context),
-                                icon: const Icon(Icons.qr_code_2),
-                                label: const Text('QR DE RESULTADOS EN VIVO'),
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(50),
+                                Expanded(
+                                  flex: 3,
+                                  child: SingleChildScrollView(
+                                    padding: EdgeInsets.fromLTRB(
+                                        0, 16, 16, 16 + bottomInset),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        // Escritorio: QR de la categoría en
+                                        // vivo arriba de los siguientes.
+                                        WebQrPanel(
+                                            horizontal: true,
+                                            category: qrTarget),
+                                        const SizedBox(height: 16),
+                                        upcomingPanel,
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                              ],
+                            );
+                          }
+                          return SingleChildScrollView(
+                            // Margen inferior + alto de la barra de navegación
+                            // de Android (la app se dibuja debajo de ella).
+                            padding: EdgeInsets.fromLTRB(
+                                12, 12, 12, 12 + bottomInset),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                currentPanel,
+                                const SizedBox(height: 16),
+                                upcomingPanel,
+                                // Celular: botón al final que abre el QR.
+                                const SizedBox(height: 16),
+                                OutlinedButton.icon(
+                                  onPressed: () => showWebQrDialog(context,
+                                      category: qrTarget),
+                                  icon: const Icon(Icons.qr_code_2),
+                                  label: const Text('QR DE POSICIONES EN VIVO'),
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(50),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+      ),
     );
   }
 
@@ -205,167 +434,638 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
     final color = CategoryColors.parse(category?.color) ?? AppColors.accent;
     final guilds = ref.watch(playerGuildsProvider);
 
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: color, width: 2),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Cabecera: número de turno en grande + categoría y ronda.
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  color.withValues(alpha: 0.35),
-                  color.withValues(alpha: 0.0),
-                ],
+    // Descalificado en un encuentro ANTERIOR de la categoría (p. ej. llega
+    // al 3er puesto tras ser descalificado en la semifinal): este encuentro
+    // no se pelea, se cierra por W.O. (eliminación) o se anula (liga).
+    final disqualified =
+        ref.watch(disqualifiedPlayersProvider(match.tournamentId));
+    final homeOut = disqualified.contains(match.homePlayerId);
+    final awayOut = disqualified.contains(match.awayPlayerId);
+    final someoneOut = homeOut || awayOut;
+    final isElimination = FoulRules.isElimination(category?.mode);
+    final busy = _isSaving || someoneOut;
+    final clock = _clockFor(category);
+
+    return LayoutBuilder(builder: (context, cardConstraints) {
+      // Celular: número y categoría en una línea, reloj arriba del VS.
+      final narrow = cardConstraints.maxWidth < _narrowCardWidth;
+      final clockWidget = MatchClock(
+        controller: clock,
+        compact: narrow,
+        onEdit: () => _editClock(category),
+        onReset: _resetClock,
+      );
+      final card = Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: color, width: 2),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Cabecera: número de turno en grande + categoría y ronda.
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    color.withValues(alpha: 0.35),
+                    color.withValues(alpha: 0.0),
+                  ],
+                ),
               ),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  'ENCUENTRO ACTUAL',
-                  style: AppTextStyles.labelSmall.copyWith(
-                    letterSpacing: 2,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.grey400,
-                  ),
-                ),
-                FittedBox(
-                  child: Text(
-                    '#${match.mesaOrder}',
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 48,
-                      height: 1.1,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                // Categoría en grande (se lee de lejos al transmitir); la
-                // ronda debajo, más chica.
-                if (category != null)
+              child: Column(
+                children: [
                   Text(
-                    category.name,
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.titleLarge.copyWith(
-                      fontSize: 26,
+                    'ENCUENTRO ACTUAL',
+                    style: AppTextStyles.labelSmall.copyWith(
+                      letterSpacing: 2,
                       fontWeight: FontWeight.w700,
-                      color: color,
-                    ),
-                  ),
-                if (match.round != null)
-                  Text(
-                    match.round!,
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.titleMedium.copyWith(
-                      fontSize: 16,
                       color: AppColors.grey400,
                     ),
                   ),
-              ],
+                  // Celular: "#1 Categoría" en una sola línea, mismo tamaño;
+                  // el número conserva su color.
+                  if (narrow)
+                    Text.rich(
+                      TextSpan(children: [
+                        TextSpan(
+                          text: '#${match.mesaOrder}',
+                          style: AppTextStyles.titleLarge.copyWith(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (category != null)
+                          TextSpan(
+                            text: '  ${category.name}',
+                            style: AppTextStyles.titleLarge.copyWith(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              color: color,
+                            ),
+                          ),
+                      ]),
+                      textAlign: TextAlign.center,
+                    )
+                  else
+                    FittedBox(
+                      child: Text(
+                        '#${match.mesaOrder}',
+                        style: const TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 48,
+                          height: 1.1,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  // Categoría en grande (se lee de lejos al transmitir); la
+                  // ronda debajo, más chica.
+                  if (category != null && !narrow)
+                    Text(
+                      category.name,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.titleLarge.copyWith(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        color: color,
+                      ),
+                    ),
+                  if (match.round != null)
+                    Text(
+                      match.round!,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.titleMedium.copyWith(
+                        fontSize: 16,
+                        color: AppColors.grey400,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          // Competidores y marcador. En pantallas angostas (celular) el "VS"
-          // va arriba, debajo de la ronda y más chico, para que cada
-          // esquina use todo el ancho; en anchas va entre las dos esquinas.
-          LayoutBuilder(builder: (context, constraints) {
-            final narrow = constraints.maxWidth < _narrowCardWidth;
-            final blue = Expanded(
-              child: _ScoreColumn(
-                corner: _Corner.blue,
-                name: match.homePlayerName,
-                guild: guilds[match.homePlayerId],
-                score: _home,
-                enabled: !_isSaving,
-                onChanged: (v) => setState(() => _home = v),
-              ),
-            );
-            final red = Expanded(
-              child: _ScoreColumn(
-                corner: _Corner.red,
-                name: match.awayPlayerName,
-                guild: guilds[match.awayPlayerId],
-                score: _away,
-                enabled: !_isSaving,
-                onChanged: (v) => setState(() => _away = v),
-              ),
-            );
-            TextStyle vsStyle(double size) =>
-                AppTextStyles.titleMedium.copyWith(
-                  fontSize: size,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1,
-                  color: AppColors.grey400,
-                );
+            // Competidores y marcador. En pantallas angostas (celular) el "VS"
+            // va arriba, debajo de la ronda y más chico, para que cada
+            // esquina use todo el ancho; en anchas va entre las dos esquinas.
+            LayoutBuilder(builder: (context, constraints) {
+              final narrow = constraints.maxWidth < _narrowCardWidth;
+              final blue = Expanded(
+                child: _ScoreColumn(
+                  corner: _Corner.blue,
+                  name: match.homePlayerName,
+                  guild: guilds[match.homePlayerId],
+                  score: _home,
+                  enabled: !busy,
+                  onChanged: (v) => setState(() => _home = v),
+                  fouls: match.homeFouls,
+                  disqualified: homeOut,
+                  onAddFoul: () => _addFoul(match, home: true),
+                  onRemoveFoul: () => _removeFoul(match, home: true),
+                ),
+              );
+              final red = Expanded(
+                child: _ScoreColumn(
+                  corner: _Corner.red,
+                  name: match.awayPlayerName,
+                  guild: guilds[match.awayPlayerId],
+                  score: _away,
+                  enabled: !busy,
+                  onChanged: (v) => setState(() => _away = v),
+                  fouls: match.awayFouls,
+                  disqualified: awayOut,
+                  onAddFoul: () => _addFoul(match, home: false),
+                  onRemoveFoul: () => _removeFoul(match, home: false),
+                ),
+              );
+              TextStyle vsStyle(double size) =>
+                  AppTextStyles.titleMedium.copyWith(
+                    fontSize: size,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                    // Blanco o negro según el tema, como los nombres.
+                    color: AppColors.textPrimary,
+                  );
 
-            if (narrow) {
+              if (narrow) {
+                // Celular: reloj arriba del VS, y debajo las esquinas.
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                  child: Column(
+                    children: [
+                      clockWidget,
+                      const SizedBox(height: 6),
+                      Text('VS', style: vsStyle(20)),
+                      const SizedBox(height: 6),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [blue, const SizedBox(width: 8), red],
+                      ),
+                    ],
+                  ),
+                );
+              }
+              // Escritorio: el reloj va donde estaba el VS (a la altura del
+              // marcador), por encima de las dos esquinas; el VS, debajo.
               return Padding(
-                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                child: Column(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    Text('VS', style: vsStyle(20)),
-                    const SizedBox(height: 6),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [blue, const SizedBox(width: 8), red],
+                      children: [blue, const SizedBox(width: 16), red],
+                    ),
+                    Positioned(
+                      top: 128,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            clockWidget,
+                            const SizedBox(height: 4),
+                            Text('VS', style: vsStyle(30)),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
               );
-            }
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  blue,
-                  Padding(
-                    // 122 + 22 de la línea del gremio.
-                    padding:
-                        const EdgeInsets.only(top: 166, left: 10, right: 10),
-                    child: Text('VS', style: vsStyle(30)),
+            }),
+            if (someoneOut)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.error),
                   ),
-                  red,
-                ],
+                  child: Row(
+                    children: [
+                      const Icon(Icons.gpp_bad_outlined,
+                          color: AppColors.error),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${homeOut ? match.homePlayerName : match.awayPlayerName}'
+                          ' está DESCALIFICADO de esta categoría. '
+                          '${isElimination ? 'Este encuentro se cierra por W.O.' : 'Este encuentro se anula.'}',
+                          style: AppTextStyles.bodyMedium
+                              .copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            );
-          }),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-            child: SizedBox(
-              height: 56,
-              child: ElevatedButton.icon(
-                // Sin foco de teclado: en Windows el botón se quedaba con
-                // el foco tras usarlo, y un Enter/Espacio posterior (al
-                // volver a esta pantalla) lo reactivaba y abría la
-                // confirmación sin que nadie tocara el botón.
-                focusNode: _saveFocus,
-                onPressed: _isSaving ? null : () => _confirmAndSave(match),
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.white),
-                      )
-                    : const Icon(Icons.check_circle_outline),
-                label: const Text('GUARDAR RESULTADO',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w700, letterSpacing: 1)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: SizedBox(
+                height: 56,
+                child: ElevatedButton.icon(
+                  // Sin foco de teclado: en Windows el botón se quedaba con
+                  // el foco tras usarlo, y un Enter/Espacio posterior (al
+                  // volver a esta pantalla) lo reactivaba y abría la
+                  // confirmación sin que nadie tocara el botón.
+                  focusNode: _saveFocus,
+                  onPressed: _isSaving
+                      ? null
+                      : someoneOut
+                          ? () => _closeForDisqualified(match,
+                              homeOut: homeOut, isElimination: isElimination)
+                          : () => _confirmAndSave(match),
+                  icon: _isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: AppColors.white),
+                        )
+                      : const Icon(Icons.check_circle_outline),
+                  label: Text(
+                      !someoneOut
+                          ? 'GUARDAR RESULTADO'
+                          : isElimination
+                              ? 'REGISTRAR W.O.'
+                              : 'ANULAR ENCUENTRO',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, letterSpacing: 1)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      // Escritorio: en los últimos 10 s todo el recuadro late en rojo
+      // (verde en el descanso) para que lo vean competidores y público.
+      if (narrow) return card;
+      return Stack(
+        children: [
+          ClockAlertFrame(controller: clock, child: card),
+          // Escritorio: botón para ver solo este recuadro en pantalla
+          // completa (y para volver).
+          Positioned(
+            top: 8,
+            right: 8,
+            child: IconButton(
+              tooltip: _fullscreen
+                  ? 'Salir de pantalla completa (Esc)'
+                  : 'Pantalla completa',
+              onPressed: () => _setFullscreen(!_fullscreen),
+              icon: Icon(
+                _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                size: 28,
+                color: AppColors.textPrimary,
               ),
             ),
           ),
         ],
+      );
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Fin de una categoría: aviso con su color y acceso a sus Encuentros.
+  // ---------------------------------------------------------------------
+
+  /// Se llama después de cerrar un encuentro. Si con él ya no le quedan
+  /// encuentros a la categoría (en eliminación: la Final jugada y nada
+  /// pendiente), avisa que terminó.
+  Future<void> _announceIfCategoryEnded(String tournamentId) async {
+    final category = ref.read(tournamentByIdProvider(tournamentId));
+    if (category == null || category.status == AppConstants.statusFinished) {
+      return;
+    }
+    final matches = await ref
+        .read(fixtureLocalDataSourceProvider)
+        .getMatchesByTournament(tournamentId);
+    if (!mounted || matches.isEmpty) return;
+    if (matches.any((m) => !m.isFinished)) return;
+    // Eliminación: con todos cerrados puede faltar generar la ronda
+    // siguiente (si el admin no la confirmó); termina con la Final.
+    if (FoulRules.isElimination(category.mode) &&
+        !matches.any((m) => m.round == 'Final' && m.isFinished)) {
+      return;
+    }
+
+    final color = CategoryColors.parse(category.color) ?? AppColors.accent;
+    final onColor =
+        color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
+
+    // Solo se cierra con uno de los dos botones: ni tocando afuera ni con
+    // el botón "atrás" del celular.
+    const buttonSize = Size(0, 52);
+    final goToMatches = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: color, width: 2),
+          ),
+          icon: Icon(Icons.flag_rounded, color: color, size: 44),
+          title: Text.rich(
+            TextSpan(children: [
+              const TextSpan(text: 'Terminó la categoría\n'),
+              TextSpan(
+                text: category.name,
+                style: TextStyle(color: color, fontWeight: FontWeight.w800),
+              ),
+            ]),
+            textAlign: TextAlign.center,
+          ),
+          content: Text(
+            'Ya se jugaron todos sus encuentros.\n\n'
+            'Desde Encuentros puedes FINALIZAR la categoría o corregir el '
+            'resultado de cualquier encuentro antes de hacerlo.',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodyMedium,
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actionsOverflowAlignment: OverflowBarAlignment.center,
+          actionsOverflowButtonSpacing: 8,
+          actions: [
+            // Los dos botones con el mismo alto (52) para no errar en el
+            // celular.
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: buttonSize),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              icon: const Icon(Icons.tv),
+              label: const Text('Continuar en Mesa en vivo'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                minimumSize: buttonSize,
+                backgroundColor: color,
+                foregroundColor: onColor,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              icon: const Icon(Icons.list_alt),
+              label: Text('Ver encuentros de ${category.name}'),
+            ),
+          ],
+        ),
       ),
     );
+    if (goToMatches == true && mounted) {
+      // Encuentros se ve en la ventana normal.
+      await _setFullscreen(false);
+      if (!mounted) return;
+      context.push(RouteConstants.fixtures.replaceAll(':id', tournamentId));
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Faltas (ver FoulRules): se guardan al momento, cada una con
+  // confirmación; la 3ra descalifica de la categoría.
+  // ---------------------------------------------------------------------
+
+  /// Versión más reciente del encuentro en la cola, o null si ya no es el
+  /// encuentro actual (la cola cambió mientras había un diálogo abierto).
+  MatchEntity? _stillCurrent(MatchEntity match) {
+    final latest =
+        ref.read(mesaQueueProvider(widget.mesaId)).valueOrNull ?? const [];
+    final current = latest.where((m) => !m.isFinished).firstOrNull;
+    if (current?.id == match.id) return current;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('El encuentro actual cambió. No se guardó nada: '
+            'revisa el encuentro en pantalla.'),
+        backgroundColor: AppColors.warning,
+      ));
+    return null;
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required IconData icon,
+    required Color color,
+    required InlineSpan body,
+    required String confirmLabel,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(icon, color: color, size: 40),
+        title: Text(title, textAlign: TextAlign.center),
+        content: Text.rich(body, style: AppTextStyles.bodyMedium),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: color,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return ok == true && mounted;
+  }
+
+  TextSpan _playerSpan(MatchEntity match, {required bool home}) => TextSpan(
+        text: home ? match.homePlayerName : match.awayPlayerName,
+        style: TextStyle(
+          color: (home ? _Corner.blue : _Corner.red).color,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+
+  Future<void> _saveFouls(MatchEntity match,
+      {required bool home, required int value}) async {
+    await ref.read(foulServiceProvider).setFouls(
+          match.id,
+          home: home ? value : match.homeFouls,
+          away: home ? match.awayFouls : value,
+        );
+  }
+
+  Future<void> _addFoul(MatchEntity match, {required bool home}) async {
+    final next = (home ? match.homeFouls : match.awayFouls) + 1;
+    if (next >= FoulRules.maxFouls) return _disqualify(match, home: home);
+
+    final ok = await _confirm(
+      title: 'Registrar falta',
+      icon: Icons.warning_amber_rounded,
+      color: AppColors.warning,
+      confirmLabel: 'Registrar falta',
+      body: TextSpan(children: [
+        const TextSpan(text: '¿Hubo falta de '),
+        _playerSpan(match, home: home),
+        TextSpan(
+            text: '?\n\nQuedará con $next de ${FoulRules.maxFouls} faltas '
+                'en este encuentro. Con ${FoulRules.maxFouls} queda '
+                'descalificado de la categoría.'),
+      ]),
+    );
+    if (!ok) return;
+    final latest = _stillCurrent(match);
+    if (latest == null) return;
+    final value = (home ? latest.homeFouls : latest.awayFouls) + 1;
+    if (value >= FoulRules.maxFouls) return _disqualify(latest, home: home);
+    await _saveFouls(latest, home: home, value: value);
+  }
+
+  Future<void> _removeFoul(MatchEntity match, {required bool home}) async {
+    final current = home ? match.homeFouls : match.awayFouls;
+    if (current <= 0) return;
+    final ok = await _confirm(
+      title: 'Quitar falta',
+      icon: Icons.undo,
+      color: AppColors.accent,
+      confirmLabel: 'Quitar falta',
+      body: TextSpan(children: [
+        const TextSpan(text: '¿Quitar una falta a '),
+        _playerSpan(match, home: home),
+        TextSpan(
+            text: '?\n\nQuedará con ${current - 1} de '
+                '${FoulRules.maxFouls} faltas en este encuentro.'),
+      ]),
+    );
+    if (!ok) return;
+    final latest = _stillCurrent(match);
+    if (latest == null) return;
+    final value = (home ? latest.homeFouls : latest.awayFouls) - 1;
+    if (value < 0) return;
+    await _saveFouls(latest, home: home, value: value);
+  }
+
+  /// Tercera falta: descalificación de la categoría.
+  Future<void> _disqualify(MatchEntity match, {required bool home}) async {
+    final category = ref.read(tournamentByIdProvider(match.tournamentId));
+    final isElimination = FoulRules.isElimination(category?.mode);
+    final wo = FoulRules.walkoverScore(
+        home: _home, away: _away, homeDisqualified: home);
+
+    final ok = await _confirm(
+      title: 'Tercera falta: DESCALIFICACIÓN',
+      icon: Icons.gpp_bad_outlined,
+      color: AppColors.error,
+      confirmLabel: 'Descalificar',
+      body: TextSpan(children: [
+        _playerSpan(match, home: home),
+        TextSpan(
+            text: ' llega a ${FoulRules.maxFouls} faltas y queda '
+                'DESCALIFICADO de la categoría '
+                '${category?.name ?? ''}.\n\n'),
+        if (isElimination) ...[
+          _playerSpan(match, home: !home),
+          TextSpan(
+              text: ' gana por W.O. (${wo.home} – ${wo.away}) y avanza en '
+                  'la llave.'),
+        ] else
+          const TextSpan(
+              text: 'Se anulan TODOS sus encuentros de esta categoría '
+                  '(jugados y pendientes): no cuentan en la tabla de '
+                  'posiciones, así ningún rival queda en desventaja.'),
+        const TextSpan(
+            text: '\n\nEsta acción no se puede deshacer desde la app.',
+            style: TextStyle(fontWeight: FontWeight.w600)),
+      ]),
+    );
+    if (!ok) return;
+    final latest = _stillCurrent(match);
+    if (latest == null) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await _saveFouls(latest, home: home, value: FoulRules.maxFouls);
+      if (!mounted) return;
+      if (isElimination) {
+        await submitMatchResult(
+          context: context,
+          ref: ref,
+          match: latest,
+          homeScore: wo.home,
+          awayScore: wo.away,
+        );
+      } else {
+        await ref.read(foulServiceProvider).annulDisqualified(
+              tournamentId: latest.tournamentId,
+              playerId: home ? latest.homePlayerId : latest.awayPlayerId,
+            );
+        ref.read(fixtureProvider(latest.tournamentId).notifier).loadMatches();
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${home ? latest.homePlayerName : latest.awayPlayerName} '
+            'descalificado'),
+        backgroundColor: AppColors.error,
+      ));
+    await _announceIfCategoryEnded(latest.tournamentId);
+  }
+
+  /// Encuentro con alguien ya descalificado (en un encuentro anterior):
+  /// W.O. en eliminación, anulado en liga.
+  Future<void> _closeForDisqualified(MatchEntity match,
+      {required bool homeOut, required bool isElimination}) async {
+    final wo =
+        FoulRules.walkoverScore(home: 0, away: 0, homeDisqualified: homeOut);
+    final ok = await _confirm(
+      title: isElimination ? 'Registrar W.O.' : 'Anular encuentro',
+      icon: Icons.gpp_bad_outlined,
+      color: AppColors.error,
+      confirmLabel: isElimination ? 'Registrar W.O.' : 'Anular',
+      body: TextSpan(children: [
+        _playerSpan(match, home: homeOut),
+        const TextSpan(text: ' está descalificado.\n\n'),
+        if (isElimination) ...[
+          _playerSpan(match, home: !homeOut),
+          TextSpan(text: ' gana por W.O. (${wo.home} – ${wo.away}).'),
+        ] else
+          const TextSpan(
+              text: 'El encuentro se anula y no cuenta en la tabla.'),
+      ]),
+    );
+    if (!ok) return;
+    final latest = _stillCurrent(match);
+    if (latest == null) return;
+
+    if (!mounted) return;
+    setState(() => _isSaving = true);
+    try {
+      if (isElimination) {
+        // ignore: use_build_context_synchronously
+        await submitMatchResult(
+          context: context,
+          ref: ref,
+          match: latest,
+          homeScore: wo.home,
+          awayScore: wo.away,
+        );
+      } else {
+        await ref.read(foulServiceProvider).annulDisqualified(
+              tournamentId: latest.tournamentId,
+              playerId: homeOut ? latest.homePlayerId : latest.awayPlayerId,
+            );
+        ref.read(fixtureProvider(latest.tournamentId).notifier).loadMatches();
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+    if (mounted) await _announceIfCategoryEnded(latest.tournamentId);
   }
 
   Future<void> _confirmAndSave(MatchEntity match) async {
@@ -441,6 +1141,7 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
           content: Text('Resultado #${match.mesaOrder} guardado'),
           duration: const Duration(seconds: 2),
         ));
+      await _announceIfCategoryEnded(match.tournamentId);
     }
   }
 }
@@ -469,6 +1170,12 @@ class _ScoreColumn extends StatelessWidget {
   final bool enabled;
   final ValueChanged<int> onChanged;
 
+  /// Faltas en este encuentro y si ya está descalificado.
+  final int fouls;
+  final bool disqualified;
+  final VoidCallback onAddFoul;
+  final VoidCallback onRemoveFoul;
+
   const _ScoreColumn({
     required this.corner,
     required this.name,
@@ -476,6 +1183,10 @@ class _ScoreColumn extends StatelessWidget {
     required this.score,
     required this.enabled,
     required this.onChanged,
+    required this.fouls,
+    required this.disqualified,
+    required this.onAddFoul,
+    required this.onRemoveFoul,
   });
 
   @override
@@ -549,7 +1260,7 @@ class _ScoreColumn extends StatelessWidget {
                 '$score',
                 style: TextStyle(
                   fontFamily: 'Poppins',
-                  fontSize: 104,
+                  fontSize: 130,
                   height: 1.1,
                   fontWeight: FontWeight.w700,
                   color: color,
@@ -577,6 +1288,14 @@ class _ScoreColumn extends StatelessWidget {
                   : null,
             ),
           ],
+        ),
+        const SizedBox(height: 12),
+        _FoulsBar(
+          fouls: fouls,
+          disqualified: disqualified,
+          enabled: enabled,
+          onAdd: onAddFoul,
+          onRemove: onRemoveFoul,
         ),
       ],
     );
@@ -613,6 +1332,105 @@ class _ScoreColumn extends StatelessWidget {
     if (value != null) {
       onChanged(value.clamp(0, AppConstants.maxMatchScore));
     }
+  }
+}
+
+/// Faltas del competidor en el encuentro: tres tarjetas (amarillas; la
+/// tercera roja) y los botones para quitar / marcar una falta. Si ya está
+/// descalificado, solo la etiqueta DESCALIFICADO.
+class _FoulsBar extends StatelessWidget {
+  final int fouls;
+  final bool disqualified;
+  final bool enabled;
+  final VoidCallback onAdd;
+  final VoidCallback onRemove;
+
+  const _FoulsBar({
+    required this.fouls,
+    required this.disqualified,
+    required this.enabled,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  static const _yellow = Color(0xFFFFC107);
+
+  @override
+  Widget build(BuildContext context) {
+    if (disqualified) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.error,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          'DESCALIFICADO',
+          style: AppTextStyles.labelSmall.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.2,
+          ),
+        ),
+      );
+    }
+
+    final cards = [
+      for (var i = 0; i < FoulRules.maxFouls; i++)
+        Expanded(
+          child: Container(
+            height: 24,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: BoxDecoration(
+              color: i < fouls
+                  ? (i == FoulRules.maxFouls - 1 ? AppColors.error : _yellow)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(3),
+              border: Border.all(
+                color: i < fouls ? Colors.transparent : AppColors.grey400,
+                width: 1.2,
+              ),
+            ),
+          ),
+        ),
+    ];
+
+    // Las 3 marcas ocupan la mitad del ancho de la esquina; debajo, los
+    // botones para quitar / marcar.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FractionallySizedBox(
+          widthFactor: 0.5,
+          child: Row(children: cards),
+        ),
+        const SizedBox(height: 8),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(
+            tooltip: 'Quitar falta',
+            visualDensity: VisualDensity.compact,
+            onPressed: enabled && fouls > 0 ? onRemove : null,
+            icon: const Icon(Icons.remove_circle_outline, size: 22),
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: OutlinedButton.icon(
+              onPressed: enabled ? onAdd : null,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('FALTA',
+                  style:
+                      TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _yellow,
+                side: BorderSide(
+                    color: enabled ? _yellow : AppColors.grey400, width: 1.5),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ),
+        ]),
+      ],
+    );
   }
 }
 

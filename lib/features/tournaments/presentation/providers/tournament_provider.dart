@@ -152,12 +152,18 @@ class TournamentsNotifier extends StateNotifier<TournamentsState> {
     required DateTime endDate,
     required String mesaId,
     required String color,
+    required int roundSeconds,
+    required int rounds,
+    required int restSeconds,
     String? description,
   }) async {
     state = state.copyWith(isLoading: true);
     final tournament = TournamentEntity(
       mesaId: mesaId,
       color: color,
+      roundSeconds: roundSeconds,
+      rounds: rounds,
+      restSeconds: restSeconds,
       id: const Uuid().v4(),
       name: name,
       mode: mode,

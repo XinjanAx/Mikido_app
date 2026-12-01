@@ -20,6 +20,12 @@ class MatchEntity extends Equatable {
   /// los BYE, que no ocupan turno.
   final int? mesaOrder;
 
+  /// Faltas de cada competidor EN ESTE encuentro (se reinician en cada
+  /// encuentro). 3 faltas = descalificado de la categoría (ver
+  /// FoulRules).
+  final int homeFouls;
+  final int awayFouls;
+
   const MatchEntity({
     required this.id,
     required this.tournamentId,
@@ -35,6 +41,8 @@ class MatchEntity extends Equatable {
     this.matchNumber,
     this.createdAt,
     this.mesaOrder,
+    this.homeFouls = 0,
+    this.awayFouls = 0,
   });
 
   bool get isFinished => status == AppConstants.matchStatusFinished;
@@ -49,6 +57,8 @@ class MatchEntity extends Equatable {
 
   String? get winner {
     if (!isFinished) return null;
+    // BYE: siempre gana el participante real, sea cual sea el marcador.
+    if (isBye) return homePlayerId;
     if (homeScore == null || awayScore == null) return null;
     if (homeScore! > awayScore!) return homePlayerId;
     if (awayScore! > homeScore!) return awayPlayerId;
@@ -58,6 +68,7 @@ class MatchEntity extends Equatable {
   @override
   List<Object?> get props => [
         id, tournamentId, homePlayerId, awayPlayerId,
-        homeScore, awayScore, status, scheduledAt, round, matchNumber, mesaOrder
+        homeScore, awayScore, status, scheduledAt, round, matchNumber, mesaOrder,
+        homeFouls, awayFouls
       ];
 }

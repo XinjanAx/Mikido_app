@@ -32,6 +32,12 @@ void main() {
     final names = playerColumns.map((r) => r.read<String>('name')).toList();
     expect(names.where((n) => n == 'guild').length, 1);
     expect(names.where((n) => n == 'guild_acronym').length, 1);
+    final matchColumns =
+        await db.customSelect('PRAGMA table_info("matches")').get();
+    final matchNames =
+        matchColumns.map((r) => r.read<String>('name')).toList();
+    expect(matchNames.where((n) => n == 'home_fouls').length, 1);
+    expect(matchNames.where((n) => n == 'away_fouls').length, 1);
     final version =
         await db.customSelect('PRAGMA user_version').getSingle();
     expect(version.read<int>('user_version'), db.schemaVersion);

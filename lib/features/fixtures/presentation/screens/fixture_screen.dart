@@ -22,9 +22,7 @@ import '../../data/services/elimination_bracket_service.dart';
 import '../../domain/entities/match_entity.dart';
 import '../providers/fixture_provider.dart';
 import '../widgets/match_card_widget.dart';
-import '../widgets/random_groups_preview_dialog.dart';
 import 'bracket_assignment_screen.dart';
-import 'group_assignment_screen.dart';
 
 // Import necesario para el provider de jugadores
 import '../../../tournaments/presentation/providers/tournament_provider.dart';
@@ -68,7 +66,6 @@ class FixtureScreen extends ConsumerWidget {
     final tournament = ref.watch(tournamentByIdProvider(tournamentId));
     final mode = tournament?.mode;
     final isElimination = mode == AppConstants.tournamentModeElimination;
-    final isGroups = mode == AppConstants.tournamentModeGroups;
     final isTournamentFinished =
         tournament?.status == AppConstants.statusFinished;
     // El partido por el 3er puesto se evalúa aparte del resto del cuadro:
@@ -230,8 +227,8 @@ class FixtureScreen extends ConsumerWidget {
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.success),
-                onPressed: () => _confirmFinalize(context, ref, standings,
-                    isGroups, isElimination, fixtureState.matches),
+                onPressed: () =>
+                    _confirmFinalize(context, ref, standings, isElimination),
                 icon: const Icon(Icons.flag_outlined),
                 label: const Text('Finalizar categoría'),
               ),
@@ -298,7 +295,7 @@ class FixtureScreen extends ConsumerWidget {
     );
   }
 
-  /// Eliminación: gana quien ganó la Final. Grupos/liga: gana quien
+  /// Eliminación: gana quien ganó la Final. Liga: gana quien
   /// encabeza la tabla de posiciones.
   ({String id, String name})? _champion(List<MatchEntity> matches,
       bool isElimination, List<StandingEntity> standings) {
@@ -324,8 +321,8 @@ class FixtureScreen extends ConsumerWidget {
   }
 
   /// Si no hay empates sin resolver, el flujo de siempre (confirmar y
-  /// finalizar). Si los hay — en liga comparando a todos, en grupos solo
-  /// dentro de cada grupo —, primero hay que resolverlos a mano: el propio
+  /// finalizar). Si los hay (en liga, comparando a todos), primero hay que
+  /// resolverlos a mano: el propio
   /// botón "Guardar y finalizar torneo" del diálogo de empates ya cumple el
   /// rol de confirmación, así que no se apila un segundo diálogo.
   ///
@@ -338,23 +335,10 @@ class FixtureScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     List<StandingEntity> standings,
-    bool isGroups,
     bool isElimination,
-    List<MatchEntity> matches,
   ) async {
-    Map<String, String>? groupOf;
-    if (isGroups) {
-      groupOf = {};
-      for (final m in matches) {
-        final round = m.round;
-        if (round == null || !round.startsWith('Grupo')) continue;
-        groupOf[m.homePlayerId] = round;
-        if (m.awayPlayerId != m.homePlayerId) groupOf[m.awayPlayerId] = round;
-      }
-    }
-    final tied = isElimination
-        ? const <TiedGroup>[]
-        : detectTiedGroups(standings, groupOf: groupOf);
+    final tied =
+        isElimination ? const <TiedGroup>[] : detectTiedGroups(standings);
 
     if (tied.isEmpty) {
       if (!context.mounted) return;
@@ -581,7 +565,6 @@ class _GenerateFixtureDialog extends StatefulWidget {
 class _GenerateFixtureDialogState extends State<_GenerateFixtureDialog> {
   late String _mode;
   int _timesPlayed = 1;
-  int _numberOfGroups = 2;
   _ArrangementMode _arrangementMode = _ArrangementMode.random;
   bool _isLoading = false;
 
@@ -599,7 +582,6 @@ class _GenerateFixtureDialogState extends State<_GenerateFixtureDialog> {
   @override
   Widget build(BuildContext context) {
     final isLeague = _mode == AppConstants.tournamentModeLeague;
-    final isGroups = _mode == AppConstants.tournamentModeGroups;
     final isElimination = _mode == AppConstants.tournamentModeElimination;
     return AlertDialog(
       title: const Text('Generar encuentros'),
@@ -625,48 +607,6 @@ class _GenerateFixtureDialogState extends State<_GenerateFixtureDialog> {
                   icon: const Icon(Icons.add_circle_outline),
                   onPressed: _timesPlayed < 10
                       ? () => setState(() => _timesPlayed++)
-                      : null,
-                ),
-              ],
-            ),
-          ],
-          if (isGroups) ...[
-            const SizedBox(height: 16),
-            Text('¿Cómo armar los grupos?', style: AppTextStyles.bodyMedium),
-            const SizedBox(height: 8),
-            SegmentedButton<_ArrangementMode>(
-              segments: const [
-                ButtonSegment(
-                  value: _ArrangementMode.random,
-                  label: Text('Aleatorio'),
-                  icon: Icon(Icons.shuffle),
-                ),
-                ButtonSegment(
-                  value: _ArrangementMode.manual,
-                  label: Text('Manual'),
-                  icon: Icon(Icons.drag_indicator),
-                ),
-              ],
-              selected: {_arrangementMode},
-              onSelectionChanged: (s) =>
-                  setState(() => _arrangementMode = s.first),
-            ),
-            const SizedBox(height: 16),
-            Text('¿En cuántos grupos?', style: AppTextStyles.bodyMedium),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.remove_circle_outline),
-                  onPressed: _numberOfGroups > 1
-                      ? () => setState(() => _numberOfGroups--)
-                      : null,
-                ),
-                Text('$_numberOfGroups', style: AppTextStyles.titleMedium),
-                IconButton(
-                  icon: const Icon(Icons.add_circle_outline),
-                  onPressed: _numberOfGroups < 20
-                      ? () => setState(() => _numberOfGroups++)
                       : null,
                 ),
               ],
@@ -715,7 +655,7 @@ class _GenerateFixtureDialogState extends State<_GenerateFixtureDialog> {
                   child: CircularProgressIndicator(
                       strokeWidth: 2, color: AppColors.white),
                 )
-              : Text((isGroups || isElimination) &&
+              : Text(isElimination &&
                       _arrangementMode == _ArrangementMode.manual
                   ? 'Continuar'
                   : 'Generar'),
@@ -788,35 +728,6 @@ class _GenerateFixtureDialogState extends State<_GenerateFixtureDialog> {
         }
       }
 
-      // Modo grupos: en vez de generar ya, mostrar antes cómo quedaron
-      // armados los grupos (manual: arrastrando; aleatorio: vista previa
-      // con opción de volver a sortear).
-      if (mode == AppConstants.tournamentModeGroups) {
-        setState(() => _isLoading = false);
-        if (!mounted) return;
-        navigator.pop();
-        if (_arrangementMode == _ArrangementMode.manual) {
-          navigator.push(MaterialPageRoute(
-            builder: (_) => GroupAssignmentScreen(
-              tournamentId: widget.tournamentId,
-              players: enrolled,
-              initialGroupCount: _numberOfGroups,
-            ),
-          ));
-        } else {
-          showDialog(
-            context: navigator.context,
-            barrierDismissible: false,
-            builder: (_) => RandomGroupsPreviewDialog(
-              tournamentId: widget.tournamentId,
-              players: enrolled,
-              numberOfGroups: _numberOfGroups,
-            ),
-          );
-        }
-        return;
-      }
-
       // Modo eliminación manual: armar el cuadro arrastrando participantes
       // antes de generar el fixture.
       if (mode == AppConstants.tournamentModeElimination &&
@@ -844,8 +755,6 @@ class _GenerateFixtureDialogState extends State<_GenerateFixtureDialog> {
             playerNames: playerNames,
             timesPlayed:
                 mode == AppConstants.tournamentModeLeague ? _timesPlayed : 1,
-            numberOfGroups:
-                mode == AppConstants.tournamentModeGroups ? _numberOfGroups : 0,
           );
 
       setState(() => _isLoading = false);

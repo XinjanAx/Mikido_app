@@ -55,14 +55,9 @@ class MesaScheduler {
   static bool _conflict(ScheduleItem? a, ScheduleItem? b) =>
       a != null && b != null && a.sharesPlayerWith(b);
 
-  /// Fase de un encuentro para decidir qué encuentros de una categoría
-  /// nueva pueden ir en cualquier orden entre sí: todos los grupos son una
-  /// misma fase ("Grupo A" y "Grupo B" se intercalan libremente), mientras
-  /// que en liga cada jornada va después de la anterior.
-  static String _phaseOf(ScheduleItem m) {
-    final r = m.round ?? '';
-    return r.startsWith('Grupo ') ? 'Grupos' : r;
-  }
+  /// Fase de un encuentro (su ronda): en liga cada jornada va después de
+  /// la anterior.
+  static String _phaseOf(ScheduleItem m) => m.round ?? '';
 
   /// Turnos que lleva sin jugar cada competidor del encuentro, mirando
   /// hacia atrás desde el final de [placed] (más grande = más descansado).

@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torneo_app/features/tournaments/presentation/widgets/category_color_widgets.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/brand_footer.dart';
 import '../../../../core/widgets/empty_state_widget.dart';
 import '../../../../core/widgets/loading_widget.dart';
 import '../../../../core/widgets/tournament_phase_header.dart';
-import '../../../fixtures/domain/entities/match_entity.dart';
 import '../../../fixtures/presentation/providers/fixture_provider.dart'
-    show matchesStreamProvider;
+    show disqualifiedPlayersProvider;
 import '../../../tournaments/presentation/providers/tournament_provider.dart'
     show tournamentByIdProvider;
+import '../../../fixtures/presentation/widgets/disqualified_chip.dart';
 import '../../domain/entities/standing_entity.dart';
 import '../../../players/presentation/providers/player_provider.dart'
     show playerGuildsProvider, nameWithGuild;
@@ -28,10 +27,8 @@ class StandingsScreen extends ConsumerWidget {
     // Usar stream para tiempo real
     final standingsAsync = ref.watch(standingsStreamProvider(tournamentId));
     final tournament = ref.watch(tournamentByIdProvider(tournamentId));
-    final isGroups = tournament?.mode == AppConstants.tournamentModeGroups;
-    final matches = isGroups
-        ? ref.watch(matchesStreamProvider(tournamentId)).valueOrNull ?? []
-        : const <MatchEntity>[];
+    // Descalificados (3 faltas): al final de la tabla, sin posición.
+    final disqualified = ref.watch(disqualifiedPlayersProvider(tournamentId));
 
     return Scaffold(
       appBar: AppBar(
@@ -64,7 +61,7 @@ class StandingsScreen extends ConsumerWidget {
         children: [
           TournamentPhaseHeader(
             tournamentName: tournament?.name ?? '',
-            phaseLabel: isGroups ? 'Fase de grupos' : 'Liga - Todos contra todos',
+            phaseLabel: 'Liga - Todos contra todos',
           ),
           Expanded(
             child: standingsAsync.when(
@@ -80,10 +77,7 @@ class StandingsScreen extends ConsumerWidget {
                         'Las posiciones se actualizarán al registrar resultados',
                   );
                 }
-                if (isGroups) {
-                  return _buildGroupedTables(standings, matches);
-                }
-                return _buildTable(standings);
+                return _buildTable(standings, disqualified);
               },
             ),
           ),
@@ -92,48 +86,16 @@ class StandingsScreen extends ConsumerWidget {
     );
   }
 
-  /// Agrupa la tabla de posiciones por grupo (round = "Grupo A", "Grupo B", ...)
-  /// usando los partidos del torneo para saber a qué grupo pertenece cada
-  /// participante.
-  Widget _buildGroupedTables(
-      List<StandingEntity> standings, List<MatchEntity> matches) {
-    final groupOf = <String, String>{};
-    for (final m in matches) {
-      final round = m.round;
-      if (round == null || !round.startsWith('Grupo')) continue;
-      groupOf[m.homePlayerId] = round;
-      if (m.awayPlayerId != m.homePlayerId) groupOf[m.awayPlayerId] = round;
-    }
-
-    final byGroup = <String, List<StandingEntity>>{};
-    for (final s in standings) {
-      final group = groupOf[s.playerId] ?? 'Sin grupo';
-      byGroup.putIfAbsent(group, () => []).add(s);
-    }
-    final groupNames = byGroup.keys.toList()..sort();
-
+  Widget _buildTable(
+      List<StandingEntity> standings, Set<String> disqualified) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        for (final groupName in groupNames) ...[
-          _StandingsCard(
-            title: groupName.toUpperCase(),
-            standings: byGroup[groupName]!,
-          ),
-          const SizedBox(height: 20),
-        ],
-        const _Legend(),
-        const SizedBox(height: 20),
-        const BrandFooter(),
-      ],
-    );
-  }
-
-  Widget _buildTable(List<StandingEntity> standings) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-      children: [
-        _StandingsCard(title: 'TABLA DE POSICIONES', standings: standings),
+        _StandingsCard(
+          title: 'TABLA DE POSICIONES',
+          standings: standings,
+          disqualified: disqualified,
+        ),
         const SizedBox(height: 20),
         const _Legend(),
         const SizedBox(height: 20),
@@ -147,13 +109,23 @@ class StandingsScreen extends ConsumerWidget {
 /// datos — mismo bloque visual para la tabla única (liga) o cada grupo.
 class _StandingsCard extends ConsumerWidget {
   final String title;
-  final List<StandingEntity> standings;
+  final List<StandingEntity> _standings;
+  final Set<String> disqualified;
 
-  const _StandingsCard({required this.title, required this.standings});
+  const _StandingsCard({
+    required this.title,
+    required List<StandingEntity> standings,
+    this.disqualified = const {},
+  }) : _standings = standings;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final guilds = ref.watch(playerGuildsProvider);
+    // Mismo orden, con los descalificados al final.
+    final standings = [
+      ..._standings.where((s) => !disqualified.contains(s.playerId)),
+      ..._standings.where((s) => disqualified.contains(s.playerId)),
+    ];
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surfaceVariant,
@@ -227,6 +199,8 @@ class _StandingsCard extends ConsumerWidget {
 
   Widget _buildDataRow(
       StandingEntity s, int position, Map<String, String> guilds) {
+    final out = disqualified.contains(s.playerId);
+    if (out) position = 999; // sin trofeo ni color de podio
     return Container(
       color: position <= 3 ? _podiumColor(position).withOpacity(0.05) : null,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -234,8 +208,18 @@ class _StandingsCard extends ConsumerWidget {
         children: [
           SizedBox(
             width: 28,
-            child: _PositionBadge(position: position),
+            child: out
+                ? Text('–',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.grey400))
+                : _PositionBadge(position: position),
           ),
+          if (out)
+            const Padding(
+              padding: EdgeInsets.only(right: 6),
+              child: DisqualifiedChip(),
+            ),
           Expanded(
             child: Text(
               // "Nombre - Gremio completo" si tiene gremio.

@@ -76,8 +76,6 @@ class FixtureRepositoryImpl implements FixtureRepository {
     required List<String> playerIds,
     required List<String> playerNames,
     int timesPlayed = 1,
-    int numberOfGroups = 0,
-    List<List<String>>? manualGroups,
     List<String>? manualBracketOrder,
   }) async {
     try {
@@ -91,8 +89,6 @@ class FixtureRepositoryImpl implements FixtureRepository {
         playerIds: playerIds,
         playerNames: playerNames,
         timesPlayed: timesPlayed,
-        numberOfGroups: numberOfGroups,
-        manualGroups: manualGroups,
         manualBracketOrder: manualBracketOrder,
       );
 
@@ -142,6 +138,9 @@ class FixtureRepositoryImpl implements FixtureRepository {
       createdAt: tournament.createdAt,
       mesaId: tournament.mesaId,
       color: tournament.color,
+      roundSeconds: tournament.roundSeconds,
+      rounds: tournament.rounds,
+      restSeconds: tournament.restSeconds,
     );
     await _tournaments.upsert(updated, dirty: true);
     await _db.enqueueUpsert(

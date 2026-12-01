@@ -19,6 +19,10 @@ class Matches extends Table {
   /// todas las categorías de la mesa. Lo asigna MesaScheduleService, nunca
   /// el usuario. null = sin turno (los BYE, o datos anteriores a la v6).
   IntColumn get mesaOrder => integer().nullable()();
+
+  /// Faltas de cada competidor en este encuentro (3 = descalificado).
+  IntColumn get homeFouls => integer().withDefault(const Constant(0))();
+  IntColumn get awayFouls => integer().withDefault(const Constant(0))();
   DateTimeColumn get createdAt => dateTime().nullable()();
 
   BoolColumn get dirty => boolean().withDefault(const Constant(false))();

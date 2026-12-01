@@ -22,6 +22,15 @@ class Tournaments extends Table {
   /// anteriores a la v7.
   TextColumn get color => text().nullable()();
 
+  /// Cronómetro de los encuentros: duración de cada round en segundos y
+  /// cantidad de rounds. null en datos anteriores a la v10 (se usan los
+  /// valores por defecto de TournamentEntity).
+  IntColumn get roundSeconds => integer().nullable()();
+  IntColumn get rounds => integer().nullable()();
+
+  /// Descanso entre rounds en segundos (v11). null = valor por defecto.
+  IntColumn get restSeconds => integer().nullable()();
+
   /// true = hay cambios locales que aún no se subieron a Supabase.
   BoolColumn get dirty => boolean().withDefault(const Constant(false))();
 

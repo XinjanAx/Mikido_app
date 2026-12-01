@@ -15,26 +15,16 @@ class FixtureGenerator {
     required List<String> playerIds,
     required List<String> playerNames,
     int timesPlayed = 1,
-    int numberOfGroups = 0,
-    List<List<String>>? manualGroups,
     List<String>? manualBracketOrder,
   }) {
-    switch (mode) {
-      case AppConstants.tournamentModeLeague:
-        return _generateLeague(tournamentId, playerIds, playerNames,
-            timesPlayed: timesPlayed < 1 ? 1 : timesPlayed);
-      case AppConstants.tournamentModeElimination:
-        return _generateElimination(tournamentId, playerIds, playerNames,
-            manualOrder: manualBracketOrder);
-      case AppConstants.tournamentModeGroups:
-      default:
-        if (manualGroups != null) {
-          return _generateManualGroups(
-              tournamentId, manualGroups, playerIds, playerNames);
-        }
-        return _generateGroups(tournamentId, playerIds, playerNames,
-            numberOfGroups: numberOfGroups);
+    // Modalidades: eliminación y liga (la de grupos se eliminó: para
+    // grupos se crean varias categorías de liga).
+    if (mode == AppConstants.tournamentModeElimination) {
+      return _generateElimination(tournamentId, playerIds, playerNames,
+          manualOrder: manualBracketOrder);
     }
+    return _generateLeague(tournamentId, playerIds, playerNames,
+        timesPlayed: timesPlayed < 1 ? 1 : timesPlayed);
   }
 
   /// Liga: round-robin, todos contra todos.
@@ -218,82 +208,5 @@ class FixtureGenerator {
     if (bracketSize >= 8) return 'Cuartos de final';
     if (bracketSize >= 4) return 'Semifinal';
     return 'Final';
-  }
-
-  /// Por grupos (modo aleatorio): sortea a los jugadores y los reparte en
-  /// [numberOfGroups] grupos lo más parejo posible (si sobran jugadores,
-  /// los primeros grupos llevan uno extra), luego hace round-robin dentro
-  /// de cada grupo. Si no se especifica un número de grupos (<= 0), se
-  /// calcula automáticamente para que cada grupo tenga como máximo 4
-  /// jugadores.
-  static List<MatchModel> _generateGroups(
-      String tournamentId, List<String> playerIds, List<String> playerNames,
-      {int numberOfGroups = 0}) {
-    final n = playerIds.length;
-
-    // Sortear manteniendo alineados id y nombre.
-    final order = List<int>.generate(n, (i) => i)..shuffle();
-    final shuffledIds = [for (final i in order) playerIds[i]];
-    final shuffledNames = [for (final i in order) playerNames[i]];
-
-    const maxGroupSizeFallback = 4;
-    final groups = numberOfGroups > 0
-        ? numberOfGroups.clamp(1, n)
-        : (n / maxGroupSizeFallback).ceil().clamp(1, n);
-
-    final baseSize = n ~/ groups;
-    final remainder = n % groups;
-
-    final manualGroups = <List<String>>[];
-    int start = 0;
-    for (int g = 0; g < groups; g++) {
-      // Los primeros `remainder` grupos llevan un jugador extra.
-      final size = baseSize + (g < remainder ? 1 : 0);
-      final end = (start + size).clamp(0, n);
-      if (start >= end) break; // sin jugadores suficientes para este grupo
-      manualGroups.add(shuffledIds.sublist(start, end));
-      start = end;
-    }
-
-    return _generateManualGroups(
-        tournamentId, manualGroups, shuffledIds, shuffledNames);
-  }
-
-  /// Por grupos (modo manual): usa exactamente la agrupación indicada por
-  /// el admin (por ejemplo, armada arrastrando jugadores en la pantalla de
-  /// asignación) en vez de calcularla automáticamente.
-  static List<MatchModel> _generateManualGroups(
-      String tournamentId,
-      List<List<String>> manualGroups,
-      List<String> playerIds,
-      List<String> playerNames) {
-    final matches = <MatchModel>[];
-    int matchNumber = 1;
-
-    for (int g = 0; g < manualGroups.length; g++) {
-      final groupIds = manualGroups[g];
-      final groupLabel = String.fromCharCode(65 + g); // A, B, C...
-
-      for (int i = 0; i < groupIds.length; i++) {
-        for (int j = i + 1; j < groupIds.length; j++) {
-          final homeId = groupIds[i];
-          final awayId = groupIds[j];
-          final homeIdx = playerIds.indexOf(homeId);
-          final awayIdx = playerIds.indexOf(awayId);
-          matches.add(MatchModel(
-            id: const Uuid().v4(),
-            tournamentId: tournamentId,
-            homePlayerId: homeId,
-            awayPlayerId: awayId,
-            homePlayerName: homeIdx >= 0 ? playerNames[homeIdx] : homeId,
-            awayPlayerName: awayIdx >= 0 ? playerNames[awayIdx] : awayId,
-            status: AppConstants.matchStatusPending,
-            round: 'Grupo $groupLabel',
-            matchNumber: matchNumber++,
-          ));
-        }
-      }
-    }
-    return matches;
   }
 }

@@ -33,6 +33,9 @@ class TournamentLocalDataSourceImpl implements TournamentLocalDataSource {
         createdAt: row.createdAt,
         mesaId: row.mesaId,
         color: row.color,
+        roundSeconds: row.roundSeconds,
+        rounds: row.rounds,
+        restSeconds: row.restSeconds,
       );
 
   @override
@@ -63,6 +66,9 @@ class TournamentLocalDataSourceImpl implements TournamentLocalDataSource {
       createdAt: Value(tournament.createdAt),
       mesaId: Value(tournament.mesaId),
       color: Value(tournament.color),
+      roundSeconds: Value(tournament.roundSeconds),
+      rounds: Value(tournament.rounds),
+      restSeconds: Value(tournament.restSeconds),
       dirty: Value(dirty),
     ));
   }

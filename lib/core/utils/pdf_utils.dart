@@ -48,7 +48,6 @@ class PdfUtils {
     required String mode,
     required List<Map<String, dynamic>> standings,
     required List<Map<String, dynamic>> matches,
-    Map<String, List<Map<String, dynamic>>>? groupedStandings,
     String? categoryColorHex,
     String? mesaName,
   }) async {
@@ -67,7 +66,6 @@ class PdfUtils {
     final generatedAt = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
 
     final isElimination = mode == AppConstants.tournamentModeElimination;
-    final isGroups = mode == AppConstants.tournamentModeGroups;
     final matchesByRound = _groupByRound(matches, mode);
     final bracketDiagram = isElimination
         ? _buildBracketDiagram(matchesByRound, font, boldFont)
@@ -104,14 +102,10 @@ class PdfUtils {
           // las rondas ya generadas (misma fuente que las tablas de abajo).
           if (bracketDiagram != null) bracketDiagram,
 
-          // Tabla de posiciones global: solo tiene sentido en liga (un único
-          // grupo, todos contra todos). En eliminación cada jugador juega
-          // pocos partidos antes de quedar afuera — un ranking por
-          // PJ/PG/PP/Pts no es representativo. En grupos, mezclar a todos
-          // los jugadores en una sola tabla ignora que solo compiten dentro
-          // de su propio grupo — cada grupo tiene su tabla más abajo, junto
-          // a sus resultados.
-          if (!isElimination && !isGroups && standings.isNotEmpty) ...[
+          // Tabla de posiciones: solo en liga (todos contra todos). En
+          // eliminación cada jugador juega pocos partidos antes de quedar
+          // afuera — un ranking por PJ/PG/PP/Pts no es representativo.
+          if (!isElimination && standings.isNotEmpty) ...[
             _buildSectionTitle('Tabla de Posiciones', boldFont),
             pw.SizedBox(height: 8),
             _buildStandingsTable(standings, font, boldFont),
@@ -133,15 +127,6 @@ class PdfUtils {
                 pw.SizedBox(height: 4),
               ],
               _buildMatchesTable(entry.value, font, boldFont),
-              if (isGroups) ...[
-                pw.SizedBox(height: 6),
-                _buildStandingsTable(
-                  groupedStandings?[entry.key] ??
-                      _computeGroupStandings(entry.value),
-                  font,
-                  boldFont,
-                ),
-              ],
               pw.SizedBox(height: 16),
             ],
           ],
@@ -204,77 +189,6 @@ class PdfUtils {
     }
     if (numA.length != numB.length) return numA.length.compareTo(numB.length);
     return a.compareTo(b);
-  }
-
-  /// Respaldo si no se pasó `groupedStandings` (la tabla real, ya
-  /// calculada y ordenada por la app): recalcula la posición de un grupo
-  /// solo con sus partidos finalizados, mismo criterio de puntos (3/1/0)
-  /// que StandingsCalculator. No conoce el desempate manual del admin —
-  /// por eso se prefiere siempre `groupedStandings` cuando existe.
-  static List<Map<String, dynamic>> _computeGroupStandings(
-    List<Map<String, dynamic>> groupMatches,
-  ) {
-    final stats = <String, _GroupPlayerStat>{};
-    _GroupPlayerStat statFor(String name) =>
-        stats.putIfAbsent(name, () => _GroupPlayerStat(name));
-
-    for (final m in groupMatches) {
-      if (m['status'] != AppConstants.matchStatusFinished) continue;
-      final home = m['home'] as String? ?? '';
-      final away = m['away'] as String? ?? '';
-      if (home.isEmpty || away.isEmpty || home == away) continue;
-      final homeScore = (m['home_score'] as int?) ?? 0;
-      final awayScore = (m['away_score'] as int?) ?? 0;
-
-      final h = statFor(home);
-      final a = statFor(away);
-      h.played++;
-      a.played++;
-      h.goalsFor += homeScore;
-      h.goalsAgainst += awayScore;
-      a.goalsFor += awayScore;
-      a.goalsAgainst += homeScore;
-
-      if (homeScore > awayScore) {
-        h.won++;
-        h.points += AppConstants.pointsForWin;
-        a.lost++;
-        a.points += AppConstants.pointsForLoss;
-      } else if (awayScore > homeScore) {
-        a.won++;
-        a.points += AppConstants.pointsForWin;
-        h.lost++;
-        h.points += AppConstants.pointsForLoss;
-      } else {
-        h.points += AppConstants.pointsForDraw;
-        a.points += AppConstants.pointsForDraw;
-      }
-    }
-
-    // Mismo criterio de desempate que la tabla real de la app
-    // (AppDatabase.getStandingsByTournament/watchStandings): puntos,
-    // luego diferencia de gol. El desempate manual del admin no aplica
-    // acá — esta tabla se recalcula desde cero a partir de los partidos,
-    // no lee la fila de standings donde vive ese ajuste manual.
-    final list = stats.values.toList()
-      ..sort((x, y) {
-        final byPoints = y.points.compareTo(x.points);
-        if (byPoints != 0) return byPoints;
-        final xDiff = x.goalsFor - x.goalsAgainst;
-        final yDiff = y.goalsFor - y.goalsAgainst;
-        return yDiff.compareTo(xDiff);
-      });
-    return list
-        .map((s) => {
-              'player_name': s.name,
-              'played': s.played,
-              'won': s.won,
-              'lost': s.lost,
-              'points': s.points,
-              'goals_for': s.goalsFor,
-              'goals_against': s.goalsAgainst,
-            })
-        .toList();
   }
 
   static pw.Widget _buildHeader(
@@ -861,15 +775,4 @@ class PdfUtils {
     final cleaned = name.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_').trim();
     return cleaned.isEmpty ? 'reporte_torneo' : cleaned;
   }
-}
-
-class _GroupPlayerStat {
-  final String name;
-  int played = 0;
-  int won = 0;
-  int lost = 0;
-  int points = 0;
-  int goalsFor = 0;
-  int goalsAgainst = 0;
-  _GroupPlayerStat(this.name);
 }

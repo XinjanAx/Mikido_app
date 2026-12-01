@@ -92,9 +92,7 @@ final mesaQueueProvider =
 /// eliminación incluye las rondas que todavía no se generan (y el 3er
 /// puesto). Ver [MesaProgress.projectedTotal].
 final mesaProjectedTotalProvider = Provider.family<int, String>((ref, mesaId) {
-  final all = ref
-          .watch(_mesaAllMatchesProvider(mesaId))
-          .valueOrNull ??
+  final all = ref.watch(_mesaAllMatchesProvider(mesaId)).valueOrNull ??
       const <MatchEntity>[];
   final tournaments = ref.watch(tournamentsProvider).tournaments;
   final modes = {for (final t in tournaments) t.id: t.mode};

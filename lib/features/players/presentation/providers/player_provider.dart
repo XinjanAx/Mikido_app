@@ -247,7 +247,10 @@ final playerAcronymsProvider = Provider<Map<String, String>>((ref) {
 /// "Nombre - ACRO" si el participante [playerId] tiene gremio.
 String nameWithAcronym(
         Map<String, String> acronyms, String playerId, String name) =>
-    acronyms[playerId] == null ? name : '$name - ${acronyms[playerId]}';
+    // El BYE lleva el id del jugador que avanza: no tiene gremio propio.
+    (acronyms[playerId] == null || name.toUpperCase() == 'BYE')
+        ? name
+        : '$name - ${acronyms[playerId]}';
 
 /// Nombre completo del gremio por id de participante (solo los que tienen).
 final playerGuildsProvider = Provider<Map<String, String>>((ref) {

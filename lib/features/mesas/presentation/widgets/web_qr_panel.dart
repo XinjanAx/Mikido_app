@@ -6,10 +6,29 @@ import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/widgets/branded_qr.dart';
 
 /// Dirección pública de la web de resultados (la misma que codifica el QR
 /// de `assets/images/qr.png`).
 const String kWebResultsUrl = 'torneo-web-mikido.vercel.app';
+
+/// Categoría cuyo QR se genera en la app (con el dragón al centro): lleva
+/// directo a sus posiciones en la web.
+class CategoryQrTarget {
+  final String id;
+  final String name;
+  const CategoryQrTarget({required this.id, required this.name});
+
+  String get url => 'https://$kWebResultsUrl/tournament/$id/posiciones';
+}
+
+/// QR a mostrar: el general (imagen fija) o el generado de la categoría.
+Widget _qrContent(CategoryQrTarget? category) => category == null
+    ? Image.asset('assets/images/qr.png', fit: BoxFit.contain)
+    : LayoutBuilder(
+        builder: (context, c) =>
+            BrandedQr(data: category.url, size: c.biggest.shortestSide),
+      );
 
 /// Panel "Escanea el QR" con la identidad de la llave de eliminación:
 /// logo + palabra MIKIDO, línea roja, tarjeta del tema y el QR enmarcado
@@ -21,11 +40,15 @@ const String kWebResultsUrl = 'torneo-web-mikido.vercel.app';
 class WebQrPanel extends StatelessWidget {
   final bool horizontal;
 
-  const WebQrPanel({super.key, this.horizontal = false});
+  /// Si se indica, QR generado de esa categoría (posiciones) en vez del
+  /// QR general de la web.
+  final CategoryQrTarget? category;
+
+  const WebQrPanel({super.key, this.horizontal = false, this.category});
 
   @override
   Widget build(BuildContext context) {
-    final qr = _FramedQr(size: horizontal ? 210 : 230);
+    final qr = _FramedQr(size: horizontal ? 210 : 230, category: category);
 
     return Container(
       decoration: BoxDecoration(
@@ -33,23 +56,122 @@ class WebQrPanel extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
       ),
-      padding: const EdgeInsets.all(18),
-      child: horizontal
-          ? Row(
-              children: [
-                Expanded(child: _Info(alignStart: true)),
-                const SizedBox(width: 16),
-                qr,
-              ],
-            )
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _Info(alignStart: false),
-                const SizedBox(height: 18),
-                qr,
-              ],
+      padding: horizontal
+          ? const EdgeInsets.fromLTRB(16, 14, 16, 14)
+          : const EdgeInsets.all(18),
+      child: LayoutBuilder(builder: (context, c) {
+        if (horizontal && c.maxWidth >= 520) {
+          return Row(
+            children: [
+              Expanded(child: _Info(alignStart: true, category: category)),
+              const SizedBox(width: 16),
+              qr,
+            ],
+          );
+        }
+        if (horizontal) {
+          // Columna angosta (escritorio 70/30): encabezado compacto a lo
+          // ancho (logo al costado del texto) y el QR, del mismo tamaño,
+          // centrado debajo. Así el panel no queda tan largo.
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _CompactInfo(category: category),
+              const SizedBox(height: 10),
+              qr,
+            ],
+          );
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Info(alignStart: false, category: category),
+            const SizedBox(height: 18),
+            qr,
+          ],
+        );
+      }),
+    );
+  }
+}
+
+/// Encabezado compacto: logo a la izquierda y, a su derecha, la palabra
+/// MIKIDO, la línea roja y el texto; debajo, la categoría y la dirección.
+class _CompactInfo extends StatelessWidget {
+  final CategoryQrTarget? category;
+  const _CompactInfo({this.category});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Image.asset('assets/icon/icon.png', height: 64),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image.asset('assets/images/mikido_wordmark.png', height: 20),
+                  const SizedBox(height: 6),
+                  Container(height: 2, width: 120, color: AppColors.primary),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'ESCANEA EL QR',
+                      style: AppTextStyles.titleLarge.copyWith(
+                        fontSize: 22,
+                        height: 1.1,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                  Text.rich(
+                    TextSpan(children: [
+                      const TextSpan(text: 'y consulta los resultados '),
+                      TextSpan(
+                        text: 'EN TIEMPO REAL',
+                        style: TextStyle(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ]),
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.grey400),
+                  ),
+                ],
+              ),
             ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text.rich(
+          TextSpan(children: [
+            if (category != null)
+              TextSpan(
+                text: 'Posiciones · ${category!.name}\n',
+                style: AppTextStyles.bodyMedium
+                    .copyWith(fontWeight: FontWeight.w700),
+              ),
+            TextSpan(
+              text: kWebResultsUrl,
+              style:
+                  AppTextStyles.labelSmall.copyWith(color: AppColors.grey400),
+            ),
+          ]),
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
     );
   }
 }
@@ -57,7 +179,8 @@ class WebQrPanel extends StatelessWidget {
 /// Logo, línea roja y texto (mismo encabezado que la llave).
 class _Info extends StatelessWidget {
   final bool alignStart;
-  const _Info({required this.alignStart});
+  final CategoryQrTarget? category;
+  const _Info({required this.alignStart, this.category});
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +229,17 @@ class _Info extends StatelessWidget {
             letterSpacing: 1,
           ),
         ),
+        if (category != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Posiciones · ${category!.name}',
+            textAlign: textAlign,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style:
+                AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ],
         const SizedBox(height: 12),
         Text(
           kWebResultsUrl,
@@ -120,7 +254,8 @@ class _Info extends StatelessWidget {
 /// QR sobre fondo blanco, enmarcado con conectores como los de la llave.
 class _FramedQr extends StatelessWidget {
   final double size;
-  const _FramedQr({required this.size});
+  final CategoryQrTarget? category;
+  const _FramedQr({required this.size, this.category});
 
   @override
   Widget build(BuildContext context) {
@@ -131,13 +266,14 @@ class _FramedQr extends StatelessWidget {
         child: Container(
           width: size,
           height: size,
-          padding: const EdgeInsets.all(8),
+          // El QR generado ya trae su propio margen blanco.
+          padding: EdgeInsets.all(category == null ? 8 : 2),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: AppColors.primary, width: 1.5),
           ),
-          child: Image.asset('assets/images/qr.png', fit: BoxFit.contain),
+          child: _qrContent(category),
         ),
       ),
     );
@@ -191,7 +327,8 @@ class _BracketFramePainter extends CustomPainter {
 /// Pop-up del botón QR (pantalla Mesas y Mesa en vivo en celular): usa el
 /// póster oscuro [WebQrPoster]. El panel de escritorio sigue siendo
 /// [WebQrPanel].
-Future<void> showWebQrDialog(BuildContext context) async {
+Future<void> showWebQrDialog(BuildContext context,
+    {CategoryQrTarget? category}) async {
   // En celular, brillo al máximo mientras se muestra el QR (se lee mejor
   // al escanearlo). Solo el brillo de la app: al cerrar vuelve solo.
   final isPhone = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -202,7 +339,7 @@ Future<void> showWebQrDialog(BuildContext context) async {
   }
   if (!context.mounted) return;
   try {
-    await _showWebQrDialogRaw(context);
+    await _showWebQrDialogRaw(context, category);
   } finally {
     if (isPhone) {
       try {
@@ -212,7 +349,8 @@ Future<void> showWebQrDialog(BuildContext context) async {
   }
 }
 
-Future<void> _showWebQrDialogRaw(BuildContext context) {
+Future<void> _showWebQrDialogRaw(
+    BuildContext context, CategoryQrTarget? category) {
   return showDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.8),
@@ -225,13 +363,13 @@ Future<void> _showWebQrDialogRaw(BuildContext context) {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const WebQrPoster(),
+              WebQrPoster(category: category),
               const SizedBox(height: 12),
               TextButton.icon(
                 onPressed: () => Navigator.pop(dialogContext),
                 icon: const Icon(Icons.close, color: Colors.white),
-                label: const Text('Cerrar',
-                    style: TextStyle(color: Colors.white)),
+                label:
+                    const Text('Cerrar', style: TextStyle(color: Colors.white)),
               ),
             ],
           ),
@@ -249,7 +387,8 @@ Future<void> _showWebQrDialogRaw(BuildContext context) {
 /// título entre corchetes rojos, franjas laterales y marco HUD con esquinas
 /// en L alrededor del QR. Siempre oscuro, sin importar el tema.
 class WebQrPoster extends StatelessWidget {
-  const WebQrPoster({super.key});
+  final CategoryQrTarget? category;
+  const WebQrPoster({super.key, this.category});
 
   static const _red = AppColors.primary;
   static const _black = Color(0xFF0E0E0E);
@@ -321,6 +460,22 @@ class WebQrPoster extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (category != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'POSICIONES · ${category!.name.toUpperCase()}',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 CustomPaint(
                   foregroundPainter: const _PosterHudCornersPainter(),
@@ -329,13 +484,12 @@ class WebQrPoster extends StatelessWidget {
                     child: Container(
                       width: 240,
                       height: 240,
-                      padding: const EdgeInsets.all(8),
+                      padding: EdgeInsets.all(category == null ? 8 : 2),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Image.asset('assets/images/qr.png',
-                          fit: BoxFit.contain),
+                      child: _qrContent(category),
                     ),
                   ),
                 ),

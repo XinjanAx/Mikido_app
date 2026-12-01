@@ -1,5 +1,6 @@
 import '../../../../core/constants/supabase_constants.dart';
 import '../../../../core/errors/exceptions.dart';
+import '../../../../core/sync/remote_empty_guard.dart';
 import '../../../../core/sync/sync_adapter.dart';
 import '../datasources/mesa_local_datasource.dart';
 import '../datasources/mesa_remote_datasource.dart';
@@ -57,7 +58,8 @@ class MesaSyncAdapter implements SyncAdapter {
 
     // Propaga borrados de otro dispositivo, sin actuar sobre una traída
     // vacía (ver TournamentSyncAdapter.pull()).
-    if (remoteList.isNotEmpty) {
+    if (remoteList.isNotEmpty ||
+        await RemoteEmptyGuard.confirmEmpty(tableName)) {
       final remoteIds = remoteList.map((m) => m.id).toSet();
       for (final local in await _local.getMesas()) {
         if (remoteIds.contains(local.id)) continue;

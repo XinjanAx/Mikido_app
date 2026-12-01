@@ -8,6 +8,8 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/category_colors.dart';
 import '../../../mesas/presentation/providers/mesa_provider.dart'
     show categoriesByMesaProvider;
+import '../../../mesas/presentation/widgets/match_clock.dart'
+    show ClockConfigFields;
 import '../../domain/entities/tournament_entity.dart';
 import '../providers/tournament_provider.dart';
 
@@ -35,6 +37,11 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
   late TimeOfDay _startTime;
   late TimeOfDay _endTime;
   late String _selectedColor;
+
+  /// Cronómetro de los encuentros de la categoría.
+  late int _roundSeconds;
+  late int _rounds;
+  late int _restSeconds;
   bool _isSaving = false;
 
   bool get _isEdit => widget.tournament != null;
@@ -57,7 +64,7 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
     _descController =
         TextEditingController(text: widget.tournament?.description ?? '');
     _selectedMode =
-        widget.tournament?.mode ?? AppConstants.tournamentModeGroups;
+        widget.tournament?.mode ?? AppConstants.tournamentModeElimination;
     _startDate = widget.tournament?.startDate ?? DateTime.now();
     _endDate = widget.tournament?.endDate ?? DateTime.now();
     _startTime = widget.tournament != null
@@ -69,6 +76,11 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
     // Al crear se sugiere un color que nadie use todavía en la mesa.
     _selectedColor =
         widget.tournament?.color ?? CategoryColors.suggest(_usedColorsInMesa);
+    _roundSeconds = widget.tournament?.clockRoundSeconds ??
+        TournamentEntity.defaultRoundSeconds;
+    _rounds = widget.tournament?.clockRounds ?? TournamentEntity.defaultRounds;
+    _restSeconds = widget.tournament?.clockRestSeconds ??
+        TournamentEntity.defaultRestSeconds;
   }
 
   @override
@@ -151,6 +163,9 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
         createdAt: widget.tournament!.createdAt,
         mesaId: widget.tournament!.mesaId,
         color: _selectedColor,
+        roundSeconds: _roundSeconds,
+        rounds: _rounds,
+        restSeconds: _restSeconds,
       );
       success = await ref
           .read(tournamentsProvider.notifier)
@@ -174,6 +189,9 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
             endDate: endDateTime,
             mesaId: mesaId,
             color: _selectedColor,
+            roundSeconds: _roundSeconds,
+            rounds: _rounds,
+            restSeconds: _restSeconds,
             description: description,
           );
     }
@@ -230,6 +248,22 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
               Text('Color de la categoría', style: AppTextStyles.titleMedium),
               const SizedBox(height: 12),
               _buildColorSelector(),
+              const SizedBox(height: 24),
+
+              // Cronómetro de los encuentros
+              Text('Cronómetro de los encuentros',
+                  style: AppTextStyles.titleMedium),
+              const SizedBox(height: 12),
+              ClockConfigFields(
+                roundSeconds: _roundSeconds,
+                rounds: _rounds,
+                restSeconds: _restSeconds,
+                onChanged: (s, r, rest) => setState(() {
+                  _roundSeconds = s;
+                  _rounds = r;
+                  _restSeconds = rest;
+                }),
+              ),
               const SizedBox(height: 24),
 
               // Fechas
@@ -367,11 +401,6 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
 
   Widget _buildModeSelector() {
     final modes = [
-      (
-        AppConstants.tournamentModeGroups,
-        'Por grupos',
-        Icons.grid_view_rounded
-      ),
       (
         AppConstants.tournamentModeElimination,
         'Eliminación simple',

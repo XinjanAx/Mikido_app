@@ -36,5 +36,8 @@ class StandingSyncAdapter implements SyncAdapter {
       if (await _local.isDirty(s.id)) continue;
       await _local.upsert(s, dirty: false);
     }
+    // Las categorías ya se sincronizaron antes (orden de adapters en
+    // syncEngineProvider): lo que apunte a una categoría inexistente sobra.
+    await _local.deleteOrphans();
   }
 }

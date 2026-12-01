@@ -12,10 +12,12 @@ import '../../data/datasources/fixture_local_datasource.dart';
 import '../../data/datasources/fixture_remote_datasource.dart';
 import '../../data/repositories/fixture_repository_impl.dart';
 import '../../data/services/elimination_bracket_service.dart';
+import '../../data/services/foul_service.dart';
 import '../../data/services/match_result_service.dart';
 import '../../data/sync/fixture_sync_adapter.dart';
 import '../../domain/entities/match_entity.dart';
 import '../../domain/repositories/fixture_repository.dart';
+import '../../domain/services/foul_rules.dart';
 import '../../domain/usecases/fixture_usecases.dart';
 
 final fixtureRemoteDataSourceProvider = Provider<FixtureRemoteDataSource>(
@@ -49,7 +51,15 @@ final matchResultServiceProvider = Provider<MatchResultService>(
   ),
 );
 
-final fixtureRepositoryProvider = Provider<FixtureRepository>(
+final foulServiceProvider = Provider<FoulService>(
+  (ref) => FoulService(
+    ref.watch(fixtureLocalDataSourceProvider),
+    ref.watch(standingsRecalculationServiceProvider),
+    ref.watch(appDatabaseProvider),
+  ),
+);
+
+final fixtureRepositoryProvider =Provider<FixtureRepository>(
   (ref) => FixtureRepositoryImpl(
     ref.watch(fixtureLocalDataSourceProvider),
     ref.watch(fixtureRemoteDataSourceProvider),
@@ -147,8 +157,6 @@ class FixtureNotifier extends StateNotifier<FixtureState> {
     required List<String> playerIds,
     required List<String> playerNames,
     int timesPlayed = 1,
-    int numberOfGroups = 0,
-    List<List<String>>? manualGroups,
     List<String>? manualBracketOrder,
   }) async {
     state = state.copyWith(isGenerating: true);
@@ -158,8 +166,6 @@ class FixtureNotifier extends StateNotifier<FixtureState> {
       playerIds: playerIds,
       playerNames: playerNames,
       timesPlayed: timesPlayed,
-      numberOfGroups: numberOfGroups,
-      manualGroups: manualGroups,
       manualBracketOrder: manualBracketOrder,
     );
     return result.fold(
@@ -222,6 +228,15 @@ final fixtureProvider =
     tournamentId: tournamentId,
   ),
 );
+
+/// Participantes descalificados de una categoría (3 faltas en algún
+/// encuentro; ver FoulRules).
+final disqualifiedPlayersProvider =
+    Provider.family<Set<String>, String>((ref, tournamentId) {
+  final matches =
+      ref.watch(matchesStreamProvider(tournamentId)).valueOrNull ?? const [];
+  return FoulRules.disqualifiedPlayers(matches);
+});
 
 // Stream en tiempo real de partidos
 final matchesStreamProvider =

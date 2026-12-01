@@ -44,8 +44,6 @@ class TournamentCard extends ConsumerWidget {
 
   IconData _modeIcon() {
     switch (tournament.mode) {
-      case 'groups':
-        return Icons.grid_view_rounded;
       case 'elimination':
         return Icons.account_tree_outlined;
       case 'league':

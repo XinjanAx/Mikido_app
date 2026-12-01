@@ -22,7 +22,7 @@ class PodiumEntry {
 ///   3° el ganador del partido por el 3er puesto. Si no hubo ese partido
 ///   (p. ej. con 3 competidores, la semifinal con BYE), 3° es quien perdió
 ///   en semifinal.
-/// - **Liga / Grupos**: los tres primeros de la tabla de posiciones, que ya
+/// - **Liga**: los tres primeros de la tabla de posiciones, que ya
 ///   viene ordenada por puntos, diferencia y desempate manual (el mismo
 ///   criterio que usa el banner "Campeón" de Encuentros).
 class PodiumCalculator {

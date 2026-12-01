@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../connectivity/connectivity_provider.dart';
@@ -19,6 +22,18 @@ final syncTriggerProvider = Provider<void>((ref) {
   // reintento la cubre sin costo para el caso normal (si ya sincronizó
   // bien, este segundo intento no cambia nada).
   Future.delayed(const Duration(seconds: 4), () => syncEngine.trySync());
+
+  // Cambios hechos en OTRO dispositivo (p. ej. borrar en el celular con
+  // el exe abierto): antes solo llegaban al reiniciar la app. Ahora se
+  // sincroniza cada minuto y al volver a la app/ventana. trySync no
+  // arranca una segunda sincronización si ya hay una en curso.
+  final timer =
+      Timer.periodic(const Duration(minutes: 1), (_) => syncEngine.trySync());
+  final lifecycle = AppLifecycleListener(onResume: syncEngine.trySync);
+  ref.onDispose(() {
+    timer.cancel();
+    lifecycle.dispose();
+  });
 
   // Reintentar cuando se recupera la conexión.
   bool? wasOnline;

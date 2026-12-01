@@ -118,12 +118,15 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
   static bool get _isDesktop =>
       !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
+  static bool get _isMobile =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
   /// Escala el recuadro del encuentro para que llene todo el espacio
   /// disponible (alto incluido) sin deformarse: se dibuja con un ancho de
   /// diseño de la misma proporción que el espacio (su alto casi no depende
   /// del ancho) y después se escala entero, letras incluidas. Se usa en la
   /// vista de escritorio y en pantalla completa.
-  Widget _fitToSpace(Widget panel) {
+  Widget _fitToSpace(Widget panel, {bool allowShrink = false}) {
     return LayoutBuilder(builder: (context, box) {
       final designWidth =
           (_fullscreenDesignHeight * box.maxWidth / box.maxHeight)
@@ -134,7 +137,9 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
         box.maxWidth / designWidth,
         box.maxHeight / _fullscreenDesignHeight,
       ].reduce((a, b) => a < b ? a : b);
-      if (scale < 1) {
+      // En pantalla completa sí se achica: la idea es ver todo de una vez
+      // (p. ej. un celular en horizontal).
+      if (scale < 1 && !allowShrink) {
         return SingleChildScrollView(child: panel);
       }
       return SizedBox.expand(
@@ -150,6 +155,11 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
   Future<void> _setFullscreen(bool value) async {
     if (_fullscreen == value) return;
     if (mounted) setState(() => _fullscreen = value);
+    if (_isMobile) {
+      // Celular: oculta las barras del sistema (vuelven al deslizar).
+      await SystemChrome.setEnabledSystemUIMode(
+          value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+    }
     if (_isDesktop) {
       try {
         await windowManager.setFullScreen(value);
@@ -165,6 +175,9 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
     _clock?.dispose();
     if (_fullscreen && _isDesktop) {
       windowManager.setFullScreen(false);
+    }
+    if (_fullscreen && _isMobile) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     super.dispose();
   }
@@ -296,6 +309,13 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
 
     // Pantalla completa (escritorio): solo el recuadro del encuentro,
     // escalado entero —letras incluidas— para ocupar toda la pantalla.
+    // Celular: al volver a vertical se sale de pantalla completa.
+    if (_fullscreen &&
+        _isMobile &&
+        MediaQuery.orientationOf(context) == Orientation.portrait) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _setFullscreen(false));
+    }
     if (_fullscreen) {
       if (current != null && isAdmin) {
         return PopScope(
@@ -314,7 +334,7 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
               child: Scaffold(
                 body: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: _fitToSpace(_buildCurrent(current)),
+                  child: _fitToSpace(_buildCurrent(current), allowShrink: true),
                 ),
               ),
             ),
@@ -782,31 +802,37 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
                 child: banner(_hideCardBanner),
               ),
             );
+      // Botón de pantalla completa: escritorio, y celular en horizontal.
+      final landscapePhone = _isMobile &&
+          MediaQuery.orientationOf(context) == Orientation.landscape;
+      final fullscreenButton = Positioned(
+        top: 8,
+        right: 8,
+        child: IconButton(
+          tooltip: _fullscreen
+              ? 'Salir de pantalla completa (Esc)'
+              : 'Pantalla completa',
+          onPressed: () => _setFullscreen(!_fullscreen),
+          icon: Icon(
+            _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+            size: 28,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      );
       if (narrow) {
-        return bannerLayer == null
-            ? card
-            : Stack(children: [card, bannerLayer]);
+        final showButton = landscapePhone || _fullscreen;
+        if (bannerLayer == null && !showButton) return card;
+        return Stack(children: [
+          card,
+          if (showButton) fullscreenButton,
+          if (bannerLayer != null) bannerLayer,
+        ]);
       }
       return Stack(
         children: [
           ClockAlertFrame(controller: clock, child: card),
-          // Escritorio: botón para ver solo este recuadro en pantalla
-          // completa (y para volver).
-          Positioned(
-            top: 8,
-            right: 8,
-            child: IconButton(
-              tooltip: _fullscreen
-                  ? 'Salir de pantalla completa (Esc)'
-                  : 'Pantalla completa',
-              onPressed: () => _setFullscreen(!_fullscreen),
-              icon: Icon(
-                _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-                size: 28,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
+          fullscreenButton,
           if (bannerLayer != null) bannerLayer,
         ],
       );
@@ -868,8 +894,8 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
           ),
           content: Text(
             'Ya se jugaron todos sus encuentros.\n\n'
-            'Desde Encuentros puedes FINALIZAR la categoría o corregir el '
-            'resultado de cualquier encuentro antes de hacerlo.',
+            'Desde la vista de la categoría puedes FINALIZARLA. Si hay que '
+            'corregir algún resultado, hazlo antes en Encuentros.',
             textAlign: TextAlign.center,
             style: AppTextStyles.bodyMedium,
           ),
@@ -892,18 +918,19 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
                 foregroundColor: onColor,
               ),
               onPressed: () => Navigator.pop(dialogContext, true),
-              icon: const Icon(Icons.list_alt),
-              label: Text('Ver encuentros de ${category.name}'),
+              icon: const Icon(Icons.flag_outlined),
+              label: Text('Ver categoría ${category.name}'),
             ),
           ],
         ),
       ),
     );
     if (goToMatches == true && mounted) {
-      // Encuentros se ve en la ventana normal.
+      // La categoría se ve en la ventana normal.
       await _setFullscreen(false);
       if (!mounted) return;
-      context.push(RouteConstants.fixtures.replaceAll(':id', tournamentId));
+      context.push(
+          RouteConstants.tournamentDetail.replaceAll(':id', tournamentId));
     }
   }
 
@@ -1583,8 +1610,11 @@ class _FoulsBar extends StatelessWidget {
         ),
     ];
 
-    // Las 3 marcas ocupan la mitad del ancho de la esquina; debajo, los
-    // botones para quitar / marcar.
+    // Las 3 marcas ocupan la mitad del ancho de la esquina; debajo, el
+    // mismo patrón que el marcador: − FALTA +.
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Tema claro: amarillo oscuro para que se lea sobre el fondo claro.
+    final textYellow = isDark ? _yellow : const Color(0xFF9A6200);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1594,30 +1624,35 @@ class _FoulsBar extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          IconButton(
-            tooltip: 'Quitar falta',
-            visualDensity: VisualDensity.compact,
-            onPressed: enabled && fouls > 0 ? onRemove : null,
-            icon: const Icon(Icons.remove_circle_outline, size: 22),
+          Tooltip(
+            message: 'Quitar falta',
+            child: _RoundButton(
+              icon: Icons.remove,
+              color: textYellow,
+              size: 40,
+              onTap: enabled && fouls > 0 ? onRemove : null,
+            ),
           ),
-          const SizedBox(width: 4),
-          Flexible(
-            child: OutlinedButton.icon(
-              onPressed: enabled ? onAdd : null,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('FALTA',
-                  style:
-                      TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
-              style: OutlinedButton.styleFrom(
-                // Tema claro: texto en amarillo oscuro para que se lea sobre
-                // el fondo claro (el borde sigue en el amarillo de siempre).
-                foregroundColor: Theme.of(context).brightness == Brightness.dark
-                    ? _yellow
-                    : const Color(0xFF9A6200),
-                side: BorderSide(
-                    color: enabled ? _yellow : AppColors.grey400, width: 1.5),
-                visualDensity: VisualDensity.compact,
-              ),
+          const SizedBox(width: 16),
+          Text(
+            'FALTA',
+            style: AppTextStyles.labelLarge.copyWith(
+              color: enabled ? textYellow : AppColors.grey400,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.5,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Tooltip(
+            message: 'Marcar falta',
+            child: _RoundButton(
+              icon: Icons.add,
+              color: _yellow,
+              filled: true,
+              size: 40,
+              // Ícono oscuro sobre el amarillo (blanco no se lee).
+              filledIconColor: Colors.black87,
+              onTap: enabled ? onAdd : null,
             ),
           ),
         ]),
@@ -1634,11 +1669,19 @@ class _RoundButton extends StatelessWidget {
   /// Color de la esquina del competidor.
   final Color color;
 
+  /// Diámetro (marcador 56; faltas, más chico).
+  final double size;
+
+  /// Color del ícono cuando está relleno (blanco salvo fondos claros).
+  final Color filledIconColor;
+
   const _RoundButton({
     required this.icon,
     required this.color,
     this.onTap,
     this.filled = false,
+    this.size = 56,
+    this.filledIconColor = AppColors.white,
   });
 
   @override
@@ -1653,11 +1696,11 @@ class _RoundButton extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: SizedBox(
-          width: 56,
-          height: 56,
+          width: size,
+          height: size,
           child: Icon(icon,
-              size: 30,
-              color: filled && onTap != null ? AppColors.white : color),
+              size: size * 0.54,
+              color: filled && onTap != null ? filledIconColor : color),
         ),
       ),
     );

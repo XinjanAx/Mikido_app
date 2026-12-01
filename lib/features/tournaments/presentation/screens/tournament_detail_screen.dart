@@ -20,6 +20,7 @@ import '../../../standings/presentation/providers/podium_provider.dart';
 import '../../../standings/presentation/widgets/podium_widgets.dart';
 import '../providers/tournament_provider.dart';
 import '../widgets/category_color_widgets.dart';
+import '../widgets/finalize_category_card.dart';
 
 class TournamentDetailScreen extends ConsumerWidget {
   final String tournamentId;
@@ -123,6 +124,9 @@ class TournamentDetailScreen extends ConsumerWidget {
           // Iniciar categoría / Quitar del orden de la mesa.
           if (isAdmin && tournament.mesaId != null && !tournament.isFinished)
             _StartCategoryCard(tournament: tournament),
+
+          // Finalizar categoría (cuando ya no quedan encuentros pendientes).
+          if (isAdmin) FinalizeCategoryCard(tournament: tournament),
 
           // Podio (solo con la categoría finalizada).
           if (podium.isNotEmpty) ...[

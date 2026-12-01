@@ -15,9 +15,7 @@ import '../../../../core/widgets/loading_widget.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../players/presentation/providers/player_provider.dart';
 import '../../../standings/domain/entities/standing_entity.dart';
-import '../../../standings/domain/services/tiebreak_detector.dart';
 import '../../../standings/presentation/providers/standing_provider.dart';
-import '../../../standings/presentation/widgets/tiebreak_resolution_dialog.dart';
 import '../../data/services/elimination_bracket_service.dart';
 import '../../domain/entities/match_entity.dart';
 import '../providers/fixture_provider.dart';
@@ -68,27 +66,6 @@ class FixtureScreen extends ConsumerWidget {
     final isElimination = mode == AppConstants.tournamentModeElimination;
     final isTournamentFinished =
         tournament?.status == AppConstants.statusFinished;
-    // El partido por el 3er puesto se evalúa aparte del resto del cuadro:
-    // no se exige para considerar terminada la llave principal (si no,
-    // "Finalizar torneo" desaparecería sin explicación apenas se genera),
-    // pero si existe y sigue pendiente, bloquea igual la finalización más
-    // abajo — con un aviso explícito en vez de ocultar el botón en
-    // silencio.
-    final thirdPlaceMatch = fixtureState.matches
-        .where((m) => m.round == 'Tercer puesto')
-        .firstOrNull;
-    final mainBracketMatches =
-        fixtureState.matches.where((m) => m.round != 'Tercer puesto').toList();
-    // En eliminación, que todos los partidos CARGADOS estén terminados no
-    // basta: si el cuadro se quedó atascado en una ronda (p. ej. porque
-    // advance() nunca generó la siguiente), "todos terminados" sería
-    // cierto prematuramente. Exigimos además que exista la ronda Final.
-    final isMainBracketComplete = mainBracketMatches.isNotEmpty &&
-        mainBracketMatches.every((m) => m.isFinished) &&
-        (!isElimination || mainBracketMatches.any((m) => m.round == 'Final'));
-    final needsThirdPlace =
-        isElimination && thirdPlaceMatch != null && !thirdPlaceMatch.isFinished;
-    final isTournamentComplete = isMainBracketComplete && !needsThirdPlace;
     final standings =
         ref.watch(standingsStreamProvider(tournamentId)).valueOrNull ?? [];
     final champion = _champion(fixtureState.matches, isElimination, standings);
@@ -183,56 +160,7 @@ class FixtureScreen extends ConsumerWidget {
               ),
             ),
 
-          // Aviso bloqueante: la llave principal ya terminó, pero el
-          // partido por el 3er puesto sigue pendiente — no se puede
-          // finalizar el torneo hasta que también se juegue.
-          if (isAdmin &&
-              isMainBracketComplete &&
-              needsThirdPlace &&
-              !isTournamentFinished)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.warning),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.military_tech_outlined,
-                        color: AppColors.warning),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Falta definir el partido por el tercer puesto '
-                        '(${thirdPlaceMatch.homePlayerName} vs '
-                        '${thirdPlaceMatch.awayPlayerName}) antes de poder '
-                        'finalizar la categoría.',
-                        style: AppTextStyles.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-          // Finalizar torneo: aparece cuando ya no quedan partidos
-          // pendientes, en cualquier modalidad. Antes de esto, cualquier
-          // resultado se puede seguir corrigiendo.
-          if (isAdmin && isTournamentComplete && !isTournamentFinished)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.success),
-                onPressed: () =>
-                    _confirmFinalize(context, ref, standings, isElimination),
-                icon: const Icon(Icons.flag_outlined),
-                label: const Text('Finalizar categoría'),
-              ),
-            ),
+          // Finalizar la categoría se hace desde su vista (FinalizeCategoryCard).
           if (isTournamentFinished) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -318,72 +246,6 @@ class FixtureScreen extends ConsumerWidget {
     }
     if (standings.isEmpty) return null;
     return (id: standings.first.playerId, name: standings.first.playerName);
-  }
-
-  /// Si no hay empates sin resolver, el flujo de siempre (confirmar y
-  /// finalizar). Si los hay (en liga, comparando a todos), primero hay que
-  /// resolverlos a mano: el propio
-  /// botón "Guardar y finalizar torneo" del diálogo de empates ya cumple el
-  /// rol de confirmación, así que no se apila un segundo diálogo.
-  ///
-  /// En eliminación directa esta detección NUNCA corre: comparar puntos
-  /// (PJ/PG/PP) entre jugadores que jamás se enfrentaron no tiene sentido
-  /// ahí — dos eliminados con el mismo marcador en partidos distintos no
-  /// están "empatados" en ningún sentido competitivo real, y antes de este
-  /// fix disparaban el diálogo de resolución de empates propio de liga.
-  Future<void> _confirmFinalize(
-    BuildContext context,
-    WidgetRef ref,
-    List<StandingEntity> standings,
-    bool isElimination,
-  ) async {
-    final tied =
-        isElimination ? const <TiedGroup>[] : detectTiedGroups(standings);
-
-    if (tied.isEmpty) {
-      if (!context.mounted) return;
-      showDialog(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Finalizar categoría'),
-          content: const Text(
-              'Ya no se podrán registrar ni corregir resultados. ¿Confirmas que la categoría terminó?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              style:
-                  ElevatedButton.styleFrom(backgroundColor: AppColors.success),
-              onPressed: () async {
-                Navigator.pop(context);
-                await _finalizeTournament(ref);
-              },
-              child: const Text('Finalizar'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-
-    final resolution = await showTiebreakResolutionDialog(context, tied);
-    if (resolution == null) return;
-
-    for (final entry in resolution.entries) {
-      final standing = standings.firstWhere((s) => s.id == entry.key);
-      await ref.read(saveManualRankUseCaseProvider)(standing, entry.value);
-    }
-    await _finalizeTournament(ref);
-  }
-
-  Future<void> _finalizeTournament(WidgetRef ref) async {
-    final tournament = ref.read(tournamentByIdProvider(tournamentId));
-    if (tournament == null) return;
-    await ref.read(tournamentsProvider.notifier).updateTournament(
-          tournament.copyWith(status: AppConstants.statusFinished),
-        );
   }
 
   /// Un encuentro pendiente de una categoría con mesa se registra en Mesa en

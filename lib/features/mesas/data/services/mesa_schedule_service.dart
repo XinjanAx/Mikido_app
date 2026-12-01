@@ -9,8 +9,14 @@ import '../../domain/services/mesa_scheduler.dart';
 /// usando [MesaScheduler] (lógica pura) y guardando el resultado en la base
 /// local + outbox, como el resto de la app.
 ///
-/// Se llama desde tres lugares:
-/// - al generar el fixture de una categoría → [placeNewCategoryMatches];
+/// Solo las categorías INICIADAS ocupan la cola: una en borrador puede
+/// tener encuentros generados pero sin turno, hasta que se inicia.
+///
+/// Se llama desde:
+/// - al generar el fixture de una categoría → [placeNewCategoryMatches]
+///   (sin turno si está en borrador);
+/// - al iniciar una categoría → [scheduleCategory];
+/// - al quitarla del orden → [unscheduleCategory];
 /// - al generar una ronda nueva de eliminación → [placeNewRoundMatches];
 /// - al borrar encuentros o una categoría → [compact].
 class MesaScheduleService {
@@ -25,12 +31,36 @@ class MesaScheduleService {
   Future<List<MatchModel>> placeNewCategoryMatches(
     String tournamentId,
     List<MatchModel> newMatches,
-  ) {
-    return _place(
-        tournamentId,
-        newMatches,
-        (queue, items) =>
-            MesaScheduler.interleave(queue: queue, newItems: items));
+  ) async {
+    // En borrador todavía no entra a la cola: se ordena al iniciarla.
+    final category = await _db.getTournamentById(tournamentId);
+    if (category == null || category.status == AppConstants.statusDraft) {
+      return [for (final m in newMatches) m.withMesaOrder(null)];
+    }
+    return _place(tournamentId, newMatches,
+        (queue, items) => MesaScheduler.rotate(queue: queue, newItems: items));
+  }
+
+  /// "Iniciar categoría": sus encuentros (ya generados, sin turno) entran a
+  /// la cola de la mesa con turnos rotativos. Guarda todo.
+  Future<void> scheduleCategory(String tournamentId) async {
+    final own = (await _matches.getMatchesByTournament(tournamentId))
+        .where((m) => m.mesaOrder == null)
+        .toList();
+    final placed = await _place(tournamentId, own,
+        (queue, items) => MesaScheduler.rotate(queue: queue, newItems: items));
+    await _persistChanges(own, {
+      for (final m in placed)
+        if (m.mesaOrder != null) m.id: m.mesaOrder!,
+    });
+  }
+
+  /// "Quitar del orden": la categoría sale de la cola (sus encuentros
+  /// quedan sin turno) y el resto se renumera.
+  Future<void> unscheduleCategory(String tournamentId) async {
+    final own = await _matches.getMatchesByTournament(tournamentId);
+    await _persistChanges(own, const {});
+    await compact(await mesaIdOf(tournamentId));
   }
 
   /// Ronda nueva de eliminación de una categoría que ya está en juego. El
@@ -55,11 +85,32 @@ class MesaScheduleService {
   /// orden actual — después de borrar encuentros o una categoría.
   Future<void> compact(String? mesaId) async {
     if (mesaId == null) return;
-    final all = await _matches.getMatchesByMesa(mesaId);
+    final all = (await _matches.getMatchesByMesa(mesaId))
+        .where((m) => m.mesaOrder != null)
+        .toList();
     final queue = _sortedQueue(all.where((m) => !m.isBye));
     await _persistChanges(all, {
       for (var i = 0; i < queue.length; i++) queue[i].id: i + 1,
     });
+  }
+
+  /// Orden editado A MANO ("Editar orden"): [orderedIds] es la cola
+  /// completa de la mesa en el orden nuevo. Renumera 1, 2, 3... y guarda
+  /// solo los que cambiaron. Devuelve false (sin guardar nada) si la cola
+  /// cambió mientras se editaba (sync, una ronda nueva...).
+  Future<bool> saveManualOrder(String mesaId, List<String> orderedIds) async {
+    final all = (await _matches.getMatchesByMesa(mesaId))
+        .where((m) => m.mesaOrder != null && !m.isBye)
+        .toList();
+    final current = all.map((m) => m.id).toSet();
+    if (current.length != orderedIds.length ||
+        !orderedIds.every(current.contains)) {
+      return false;
+    }
+    await _persistChanges(all, {
+      for (var i = 0; i < orderedIds.length; i++) orderedIds[i]: i + 1,
+    });
+    return true;
   }
 
   /// Mesa de una categoría (null en datos viejos sin mesa asignada).
@@ -77,8 +128,9 @@ class MesaScheduleService {
     if (mesaId == null) return newMatches;
 
     final newIds = newMatches.map((m) => m.id).toSet();
+    // Solo lo que ya está en la cola (categorías iniciadas).
     final existing = (await _matches.getMatchesByMesa(mesaId))
-        .where((m) => !newIds.contains(m.id))
+        .where((m) => !newIds.contains(m.id) && m.mesaOrder != null)
         .toList();
 
     final queue = _sortedQueue(existing.where((m) => !m.isBye));

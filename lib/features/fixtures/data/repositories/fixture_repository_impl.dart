@@ -110,11 +110,8 @@ class FixtureRepositoryImpl implements FixtureRepository {
             SupabaseConstants.matchesTable, m.id, m.toJson());
       }
 
-      // 4. Un torneo con encuentros generados ya no está en borrador: pasa
-      // solo a "Activo" (no hace falta que el admin lo cambie a mano).
-      if (newMatches.isNotEmpty) {
-        await _activateIfDraft(tournamentId);
-      }
+      // 4. Ya NO pasa sola a "En curso": se queda en borrador (sin turno en
+      // la mesa) hasta que el admin toca "Iniciar categoría".
 
       unawaited(_syncEngine.trySync());
       return Right(newMatches);
@@ -124,18 +121,52 @@ class FixtureRepositoryImpl implements FixtureRepository {
     }
   }
 
-  /// Si el torneo sigue en borrador, lo pasa a "Activo" — se llama justo
-  /// después de generar encuentros por primera vez (ver `generateFixture`).
-  Future<void> _activateIfDraft(String tournamentId) async {
-    final tournament = await _tournaments.getTournamentById(tournamentId);
-    if (tournament == null || tournament.status != AppConstants.statusDraft) {
-      return;
+  @override
+  Future<Either<Failure, void>> startCategory(String tournamentId) async {
+    try {
+      final matches = await _local.getMatchesByTournament(tournamentId);
+      if (matches.isEmpty) {
+        return const Left(CacheFailure(
+            message: 'Primero genera los encuentros de la categoría.'));
+      }
+      // Sus encuentros entran a la cola de la mesa (turnos rotativos).
+      await _mesaSchedule.scheduleCategory(tournamentId);
+      await _setStatus(tournamentId, AppConstants.statusActive);
+      unawaited(_syncEngine.trySync());
+      return const Right(null);
+    } catch (e) {
+      return Left(CacheFailure(message: 'Error al iniciar la categoría: $e'));
     }
+  }
+
+  @override
+  Future<Either<Failure, void>> unstartCategory(String tournamentId) async {
+    try {
+      final matches = await _local.getMatchesByTournament(tournamentId);
+      if (matches.any((m) => m.isFinished && !m.isBye)) {
+        return const Left(CacheFailure(
+            message: 'Ya tiene encuentros jugados: no se puede quitar del '
+                'orden.'));
+      }
+      await _mesaSchedule.unscheduleCategory(tournamentId);
+      await _setStatus(tournamentId, AppConstants.statusDraft);
+      unawaited(_syncEngine.trySync());
+      return const Right(null);
+    } catch (e) {
+      return Left(
+          CacheFailure(message: 'Error al quitar la categoría del orden: $e'));
+    }
+  }
+
+  /// Cambia el estado de la categoría (local + outbox).
+  Future<void> _setStatus(String tournamentId, String status) async {
+    final tournament = await _tournaments.getTournamentById(tournamentId);
+    if (tournament == null || tournament.status == status) return;
     final updated = TournamentModel(
       id: tournament.id,
       name: tournament.name,
       mode: tournament.mode,
-      status: AppConstants.statusActive,
+      status: status,
       description: tournament.description,
       startDate: tournament.startDate,
       endDate: tournament.endDate,

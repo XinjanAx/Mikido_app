@@ -19,5 +19,13 @@ abstract class FixtureRepository {
     required int awayScore,
   });
   Future<Either<Failure, void>> deleteFixture(String tournamentId);
+
+  /// "Iniciar categoría": pasa a En curso y sus encuentros entran a la cola
+  /// de la mesa (turnos rotativos).
+  Future<Either<Failure, void>> startCategory(String tournamentId);
+
+  /// "Quitar del orden": vuelve a Borrador y sus encuentros salen de la
+  /// cola. Solo si ningún encuentro se jugó.
+  Future<Either<Failure, void>> unstartCategory(String tournamentId);
   Stream<List<MatchEntity>> watchMatches(String tournamentId);
 }

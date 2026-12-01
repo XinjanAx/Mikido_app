@@ -96,7 +96,14 @@ final mesaProjectedTotalProvider = Provider.family<int, String>((ref, mesaId) {
       const <MatchEntity>[];
   final tournaments = ref.watch(tournamentsProvider).tournaments;
   final modes = {for (final t in tournaments) t.id: t.mode};
-  return MesaProgress.projectedTotal(all, (id) => modes[id]);
+  // Las categorías sin iniciar (borrador) todavía no cuentan para la mesa.
+  final started = {
+    for (final t in tournaments)
+      if (!t.isDraft) t.id,
+  };
+  return MesaProgress.projectedTotal(
+      all.where((m) => started.contains(m.tournamentId)).toList(),
+      (id) => modes[id]);
 });
 
 /// Todos los encuentros de la mesa, incluidos los BYE (sin turno).

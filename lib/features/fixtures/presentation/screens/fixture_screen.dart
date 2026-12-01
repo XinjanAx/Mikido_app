@@ -394,6 +394,13 @@ class FixtureScreen extends ConsumerWidget {
   /// no se cierra solo, y como vive en el ScaffoldMessenger de toda la app
   /// seguía visible al volver atrás, con un "IR" que navegaba desde esta
   /// pantalla ya cerrada (no hacía nada).
+  void _notStartedHint(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('La categoría todavía no está iniciada. Iníciala desde '
+          'su vista para que sus encuentros entren al orden de la mesa.'),
+    ));
+  }
+
   Future<void> _goToLiveHint(BuildContext context, String mesaId) async {
     final go = await showDialog<bool>(
       context: context,
@@ -442,7 +449,10 @@ class FixtureScreen extends ConsumerWidget {
       );
     }
 
-    final mesaId = ref.watch(tournamentByIdProvider(tournamentId))?.mesaId;
+    final category = ref.watch(tournamentByIdProvider(tournamentId));
+    final mesaId = category?.mesaId;
+    // Sin iniciar: sus encuentros todavía no están en el orden de la mesa.
+    final notStarted = category?.isDraft ?? false;
     final byRound = state.matchesByRound;
     // En eliminación se muestra primero la ronda más avanzada (Final
     // arriba de todo), sin tener que hacer scroll por las ya jugadas. El
@@ -475,11 +485,14 @@ class FixtureScreen extends ConsumerWidget {
                   registeredInLive: mesaId != null && !m.isFinished,
                   onTap: !isAdmin || isTournamentFinished || locked
                       ? null
-                      // Con mesa, los pendientes se registran en Mesa en
-                      // vivo (en orden); aquí solo se corrigen los jugados.
-                      : (mesaId != null && !m.isFinished)
-                          ? () => _goToLiveHint(context, mesaId)
-                          : () => _showResultDialog(context, ref, m),
+                      : notStarted
+                          ? () => _notStartedHint(context)
+                          // Con mesa, los pendientes se registran en Mesa
+                          // en vivo (en orden); aquí solo se corrigen los
+                          // jugados.
+                          : (mesaId != null && !m.isFinished)
+                              ? () => _goToLiveHint(context, mesaId)
+                              : () => _showResultDialog(context, ref, m),
                 )),
           ],
         );

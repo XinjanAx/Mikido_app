@@ -192,7 +192,7 @@ class _TournamentFormScreenState extends ConsumerState<TournamentFormScreen> {
             roundSeconds: _roundSeconds,
             rounds: _rounds,
             restSeconds: _restSeconds,
-            description: description,
+                description: description,
           );
     }
 

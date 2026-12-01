@@ -35,9 +35,8 @@ class TournamentListScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(mesaId == null
-            ? 'Categorías sin mesa'
-            : (mesa?.name ?? 'Mesa')),
+        title: Text(
+            mesaId == null ? 'Categorías sin mesa' : (mesa?.name ?? 'Mesa')),
         actions: [
           if (mesa != null)
             IconButton(
@@ -69,8 +68,8 @@ class TournamentListScreen extends ConsumerWidget {
     );
   }
 
-  void _goCreate(BuildContext context) => context.push(
-      Uri(path: RouteConstants.tournamentCreate, queryParameters: {
+  void _goCreate(BuildContext context) =>
+      context.push(Uri(path: RouteConstants.tournamentCreate, queryParameters: {
         'mesaId': mesaId!,
       }).toString());
 
@@ -130,11 +129,9 @@ class TournamentListScreen extends ConsumerWidget {
             return MesaNextMatchCard(mesaId: mesaId!);
           }
           final t = categories[index - (mesaId != null ? 1 : 0)];
-          final hasMatches = ref
-                  .watch(matchesStreamProvider(t.id))
-                  .valueOrNull
-                  ?.isNotEmpty ??
-              false;
+          final hasMatches =
+              ref.watch(matchesStreamProvider(t.id)).valueOrNull?.isNotEmpty ??
+                  false;
           return TournamentCard(
             tournament: t,
             isAdmin: isAdmin,
@@ -150,8 +147,8 @@ class TournamentListScreen extends ConsumerWidget {
     );
   }
 
-  void _handleDeleteTap(BuildContext context, WidgetRef ref,
-      TournamentEntity t, bool hasMatches) {
+  void _handleDeleteTap(BuildContext context, WidgetRef ref, TournamentEntity t,
+      bool hasMatches) {
     final isFinished = t.status == AppConstants.statusFinished;
     final canDelete = isFinished || !hasMatches;
 
@@ -191,7 +188,9 @@ class TournamentListScreen extends ConsumerWidget {
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () async {
               Navigator.pop(dialogContext);
-              await ref.read(tournamentsProvider.notifier).deleteTournament(t.id);
+              await ref
+                  .read(tournamentsProvider.notifier)
+                  .deleteTournament(t.id);
             },
             child: const Text('Eliminar'),
           ),

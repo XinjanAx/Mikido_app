@@ -37,44 +37,92 @@ List<ScheduleItem> leagueItems(String cat, List<String> players) {
 }
 
 void main() {
-  group('interleave (categoría nueva)', () {
+  group('rotate (turnos rotativos por categoría)', () {
     test('una liga sola en una mesa vacía: nadie combate dos seguidos', () {
       final league = leagueItems('A', ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
-      final q = MesaScheduler.interleave(queue: const [], newItems: league);
+      final q = MesaScheduler.rotate(queue: const [], newItems: league);
       expect(q.length, league.length);
       expect(consecutiveConflicts(q), 0);
     });
 
-    test('dos categorías se intercalan parejas y sin choques', () {
-      final a = leagueItems('A', ['a1', 'a2', 'a3', 'a4']);
-      final b = leagueItems('B', ['b1', 'b2', 'b3', 'b4']);
-      final q1 = MesaScheduler.interleave(queue: const [], newItems: a);
-      final q2 = MesaScheduler.interleave(queue: q1, newItems: b);
-
-      expect(q2.length, a.length + b.length);
-      expect(consecutiveConflicts(q2), 0);
-      // La categoría A conserva su orden relativo.
-      final aOrder = q2.where((m) => m.tournamentId == 'A').toList();
-      expect(aOrder.map((m) => m.id), q1.map((m) => m.id));
-      // Parejas: en la primera mitad de la cola hay encuentros de ambas.
-      final firstHalf = q2.take(q2.length ~/ 2);
-      expect(firstHalf.where((m) => m.tournamentId == 'B').length,
-          greaterThanOrEqualTo(2));
+    test('una categoría casi terminada no queda atrapada detrás de una nueva',
+        () {
+      // Caso real: Test (eliminación) con 2 semis pendientes + Cat 2 (liga).
+      final queue = [
+        item('c1', 'E', 'a', 'b', played: true),
+        item('s1', 'E', 'a', 'c', round: 'Semifinal'),
+        item('s2', 'E', 'd', 'e', round: 'Semifinal'),
+      ];
+      final big = leagueItems('L', ['l1', 'l2', 'l3', 'l4', 'l5', 'l6']);
+      final q = MesaScheduler.rotate(queue: queue, newItems: big);
+      // Las dos semis son el actual y el siguiente: quedan primeras.
+      expect(q.take(3).map((m) => m.id), ['c1', 's1', 's2']);
+      expect(q.length, queue.length + big.length);
     });
 
-    test('lo ya jugado queda fijo al principio', () {
-      final played = [
+    test('dos categorías nuevas se alternan y la chica termina pronto', () {
+      final small = [
+        item('e1', 'E', 'a', 'b', round: 'Semifinal'),
+        item('e2', 'E', 'c', 'd', round: 'Semifinal'),
+      ];
+      final big = leagueItems('L', ['l1', 'l2', 'l3', 'l4', 'l5', 'l6']);
+      final q1 = MesaScheduler.rotate(queue: const [], newItems: small);
+      // Primero ya hay 2 pendientes (actual y siguiente fijos); sumamos más
+      // de la chica para ver la alternancia.
+      final more = [
+        ...q1,
+        item('e3', 'E', 'f', 'g', round: 'Semifinal'),
+        item('e4', 'E', 'h', 'i', round: 'Semifinal'),
+      ];
+      final q = MesaScheduler.rotate(queue: more, newItems: big);
+      final lastSmall = q.lastIndexWhere((m) => m.tournamentId == 'E');
+      // Sin nada jugado todo se rota: E, L, E, L, E, L, E → la chica
+      // termina en el 7º turno, no al final de la liga.
+      expect(lastSmall, lessThanOrEqualTo(6));
+      expect(consecutiveConflicts(q), 0);
+    });
+
+    test('tres categorías avanzan parejas', () {
+      final a = leagueItems('A', ['a1', 'a2', 'a3', 'a4']);
+      final b = leagueItems('B', ['b1', 'b2', 'b3', 'b4']);
+      final c = leagueItems('C', ['c1', 'c2', 'c3', 'c4']);
+      var q = MesaScheduler.rotate(queue: const [], newItems: a);
+      q = MesaScheduler.rotate(queue: q, newItems: b);
+      q = MesaScheduler.rotate(queue: q, newItems: c);
+      // En los primeros 9 turnos hay encuentros de las tres.
+      final first = q.take(9).map((m) => m.tournamentId).toSet();
+      expect(first, {'A', 'B', 'C'});
+      expect(consecutiveConflicts(q), 0);
+    });
+
+    test('lo jugado, el actual y el siguiente no se mueven', () {
+      final queue = [
         item('p1', 'A', 'x', 'y', played: true),
-        item('p2', 'A', 'z', 'w', played: true),
+        item('n1', 'A', 'z', 'w'), // actual
+        item('n2', 'A', 'x', 'v'), // siguiente
+        item('n3', 'A', 'z', 'y'),
       ];
       final b = leagueItems('B', ['b1', 'b2', 'b3', 'b4']);
-      final q = MesaScheduler.interleave(queue: played, newItems: b);
-      expect(q.take(2).map((m) => m.id), ['p1', 'p2']);
+      final q = MesaScheduler.rotate(queue: queue, newItems: b);
+      expect(q.take(3).map((m) => m.id), ['p1', 'n1', 'n2']);
+    });
+
+    test('sin nada jugado, también se reordenan los dos primeros', () {
+      // Mesa que todavía no empezó: no hay actual ni siguiente que fijar.
+      final queue = [
+        item('a1', 'A', 'x', 'y'),
+        item('a2', 'A', 'z', 'w'),
+        item('a3', 'A', 'x', 'w'),
+      ];
+      final b = [item('b1', 'B', 'k', 'l')];
+      final q = MesaScheduler.rotate(queue: queue, newItems: b);
+      // B entra en el turno 2 (rotación A, B, A...), antes que a2.
+      expect(q.map((m) => m.id).take(2), ['a1', 'b1']);
     });
 
     test('jornadas de liga en orden', () {
       final league = leagueItems('A', ['a1', 'a2', 'a3', 'a4']);
-      final q = MesaScheduler.interleave(queue: const [], newItems: league);
+      final q = MesaScheduler.rotate(queue: const [], newItems: league);
       final rounds = q.map((m) => m.round!).toList();
       final firstIdx = {
         for (final r in rounds.toSet()) r: rounds.indexOf(r),
@@ -85,7 +133,6 @@ void main() {
       expect(byAppearance, sorted);
     });
   });
-
   group('insertEarliest (ronda nueva de eliminación)', () {
     test('la semifinal va en el primer hueco con descanso', () {
       final queue = [
@@ -96,8 +143,8 @@ void main() {
       ];
       final semi = item('s1', 'E', 'a', 'c', round: 'Semifinal');
       final q = MesaScheduler.insertEarliest(queue: queue, newItems: [semi]);
-      // Justo después de q2 chocaría con c → va después de l1.
-      expect(q.map((m) => m.id), ['q1', 'q2', 'l1', 's1', 'l2']);
+      // l1 (actual) y l2 (siguiente) no se mueven: va después.
+      expect(q.map((m) => m.id), ['q1', 'q2', 'l1', 'l2', 's1']);
     });
 
     test('sin otros encuentros en la mesa se relaja la regla y va al final', () {

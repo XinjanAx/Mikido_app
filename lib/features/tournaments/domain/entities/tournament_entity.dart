@@ -111,7 +111,19 @@ class TournamentEntity extends Equatable {
   }
 
   @override
-  List<Object?> get props =>
-      [id, name, mode, status, description, startDate, endDate, createdBy, createdAt, mesaId, color,
-        roundSeconds, rounds, restSeconds];
+  List<Object?> get props => [
+        id,
+        name,
+        mode,
+        status,
+        description,
+        startDate,
+        endDate,
+        createdBy,
+        createdAt,
+        mesaId,
+        color,
+        roundSeconds,
+        rounds,
+        restSeconds];
 }

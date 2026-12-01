@@ -32,13 +32,13 @@ class TournamentRepositoryImpl implements TournamentRepository {
     try {
       return Right(await _local.getTournaments());
     } catch (e) {
-      return Left(CacheFailure(message: 'Error al leer categorías locales: $e'));
+      return Left(
+          CacheFailure(message: 'Error al leer categorías locales: $e'));
     }
   }
 
   @override
-  Future<Either<Failure, TournamentEntity>> getTournamentById(
-      String id) async {
+  Future<Either<Failure, TournamentEntity>> getTournamentById(String id) async {
     try {
       final result = await _local.getTournamentById(id);
       if (result == null) {
@@ -66,11 +66,13 @@ class TournamentRepositoryImpl implements TournamentRepository {
       TournamentModel model) async {
     try {
       await _local.upsert(model, dirty: true);
-      await _enqueue(rowId: model.id, operation: 'upsert', payload: model.toJson());
+      await _enqueue(
+          rowId: model.id, operation: 'upsert', payload: model.toJson());
       unawaited(_syncEngine.trySync());
       return Right(model);
     } catch (e) {
-      return Left(CacheFailure(message: 'Error al guardar categoría local: $e'));
+      return Left(
+          CacheFailure(message: 'Error al guardar categoría local: $e'));
     }
   }
 
@@ -102,7 +104,8 @@ class TournamentRepositoryImpl implements TournamentRepository {
       unawaited(_syncEngine.trySync());
       return const Right(null);
     } catch (e) {
-      return Left(CacheFailure(message: 'Error al eliminar categoría local: $e'));
+      return Left(
+          CacheFailure(message: 'Error al eliminar categoría local: $e'));
     }
   }
 

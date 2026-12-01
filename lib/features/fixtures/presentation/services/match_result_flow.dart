@@ -25,6 +25,10 @@ Future<bool> submitMatchResult({
   required MatchEntity match,
   required int homeScore,
   required int awayScore,
+
+  /// Se llama apenas se guardó (antes de confirmar la ronda siguiente):
+  /// Mesa en vivo muestra ahí la animación del ganador.
+  Future<void> Function()? onSaved,
 }) async {
   final tournamentId = match.tournamentId;
   final tournament = ref.read(tournamentByIdProvider(tournamentId));
@@ -49,6 +53,7 @@ Future<bool> submitMatchResult({
             awayScore: awayScore,
           );
   if (!ok) return false;
+  if (onSaved != null && context.mounted) await onSaved();
 
   if (isElimination && match.round != null && context.mounted) {
     final bracket = ref.read(eliminationBracketServiceProvider);

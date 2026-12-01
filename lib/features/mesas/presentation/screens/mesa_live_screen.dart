@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -32,7 +33,10 @@ import '../../../tournaments/domain/entities/tournament_entity.dart';
 import '../../../tournaments/presentation/providers/tournament_provider.dart';
 import '../../../tournaments/presentation/widgets/category_color_widgets.dart';
 import '../providers/mesa_provider.dart';
+import '../../../standings/presentation/providers/standing_provider.dart'
+    show standingLocalDataSourceProvider;
 import '../widgets/match_clock.dart';
+import '../widgets/winner_overlay.dart';
 import '../widgets/web_qr_panel.dart';
 
 /// Mesa en vivo: la forma normal de registrar resultados (solo admin).
@@ -79,6 +83,29 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
   /// Pantalla completa del encuentro actual (solo escritorio).
   bool _fullscreen = false;
 
+  /// Animación del ganador encima del recuadro del encuentro (null = no hay).
+  WinnerBanner Function(VoidCallback onDone)? _banner;
+  Completer<void>? _bannerDone;
+
+  /// Muestra la animación del ganador SOLO sobre el recuadro del encuentro
+  /// actual y espera a que termine (o a que la toquen).
+  Future<void> _showCardBanner(
+      WinnerBanner Function(VoidCallback onDone) build) {
+    _bannerDone?.complete();
+    final done = Completer<void>();
+    _bannerDone = done;
+    setState(() => _banner = build);
+    return done.future;
+  }
+
+  void _hideCardBanner() {
+    if (!mounted) return;
+    setState(() => _banner = null);
+    final done = _bannerDone;
+    _bannerDone = null;
+    if (done != null && !done.isCompleted) done.complete();
+  }
+
   /// Ancho "de diseño" del recuadro en pantalla completa: se dibuja a este
   /// ancho y se escala entero para llenar la pantalla, así letras, reloj y
   /// botones crecen en proporción y la distribución no cambia.
@@ -90,6 +117,35 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
 
   static bool get _isDesktop =>
       !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  /// Escala el recuadro del encuentro para que llene todo el espacio
+  /// disponible (alto incluido) sin deformarse: se dibuja con un ancho de
+  /// diseño de la misma proporción que el espacio (su alto casi no depende
+  /// del ancho) y después se escala entero, letras incluidas. Se usa en la
+  /// vista de escritorio y en pantalla completa.
+  Widget _fitToSpace(Widget panel) {
+    return LayoutBuilder(builder: (context, box) {
+      final designWidth =
+          (_fullscreenDesignHeight * box.maxWidth / box.maxHeight)
+              .clamp(_fullscreenDesignWidth, 2000.0);
+      // Si el espacio es más chico que el tamaño óptimo, NO se achica (las
+      // letras quedarían diminutas): se muestra a tamaño normal con scroll.
+      final scale = [
+        box.maxWidth / designWidth,
+        box.maxHeight / _fullscreenDesignHeight,
+      ].reduce((a, b) => a < b ? a : b);
+      if (scale < 1) {
+        return SingleChildScrollView(child: panel);
+      }
+      return SizedBox.expand(
+        child: FittedBox(
+          fit: BoxFit.contain,
+          alignment: Alignment.topCenter,
+          child: SizedBox(width: designWidth, child: panel),
+        ),
+      );
+    });
+  }
 
   Future<void> _setFullscreen(bool value) async {
     if (_fullscreen == value) return;
@@ -258,25 +314,7 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
               child: Scaffold(
                 body: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: LayoutBuilder(builder: (context, box) {
-                    // El alto del recuadro casi no depende de su ancho: se
-                    // elige el ancho de diseño con la misma proporción que
-                    // la pantalla, y después se escala todo junto (sin
-                    // deformar) hasta llenarla.
-                    final designWidth = (_fullscreenDesignHeight *
-                            box.maxWidth /
-                            box.maxHeight)
-                        .clamp(_fullscreenDesignWidth, 2000.0);
-                    return SizedBox.expand(
-                      child: FittedBox(
-                        fit: BoxFit.contain,
-                        child: SizedBox(
-                          width: designWidth,
-                          child: _buildCurrent(current),
-                        ),
-                      ),
-                    );
-                  }),
+                  child: _fitToSpace(_buildCurrent(current)),
                 ),
               ),
             ),
@@ -359,7 +397,14 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
             : queueAsync.isLoading && queue.isEmpty
                 ? const LoadingWidget(message: 'Cargando mesa...')
                 : current == null
-                    ? _EmptyState(hasMatches: queue.isNotEmpty)
+                    ? _EmptyState(
+                        hasMatches: queue.isNotEmpty,
+                        notStarted: ref
+                            .watch(categoriesByMesaProvider(widget.mesaId))
+                            .where((t) => t.isDraft)
+                            .map((t) => t.name)
+                            .toList(),
+                      )
                     : LayoutBuilder(
                         builder: (context, constraints) {
                           final wide = constraints.maxWidth >= 900;
@@ -382,10 +427,13 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
                               children: [
                                 Expanded(
                                   flex: 7,
-                                  child: SingleChildScrollView(
+                                  // Escritorio: el recuadro ocupa todo el
+                                  // alto disponible y crece en proporción
+                                  // (letras incluidas).
+                                  child: Padding(
                                     padding: EdgeInsets.fromLTRB(
                                         16, 16, 16, 16 + bottomInset),
-                                    child: currentPanel,
+                                    child: _fitToSpace(currentPanel),
                                   ),
                                 ),
                                 Expanded(
@@ -550,9 +598,13 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
                         color: color,
                       ),
                     ),
-                  if (match.round != null)
+                  // Ronda + modalidad: "Final · Eliminación simple".
+                  if (match.round != null || category != null)
                     Text(
-                      match.round!,
+                      [
+                        if (match.round != null) match.round!,
+                        if (category != null) category.modeLabel,
+                      ].join(' · '),
                       textAlign: TextAlign.center,
                       style: AppTextStyles.titleMedium.copyWith(
                         fontSize: 16,
@@ -720,7 +772,21 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
       );
       // Escritorio: en los últimos 10 s todo el recuadro late en rojo
       // (verde en el descanso) para que lo vean competidores y público.
-      if (narrow) return card;
+      // Animación del ganador: cubre solo este recuadro.
+      final banner = _banner;
+      final bannerLayer = banner == null
+          ? null
+          : Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: banner(_hideCardBanner),
+              ),
+            );
+      if (narrow) {
+        return bannerLayer == null
+            ? card
+            : Stack(children: [card, bannerLayer]);
+      }
       return Stack(
         children: [
           ClockAlertFrame(controller: clock, child: card),
@@ -741,6 +807,7 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
               ),
             ),
           ),
+          if (bannerLayer != null) bannerLayer,
         ],
       );
     });
@@ -1009,6 +1076,7 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
           match: latest,
           homeScore: wo.home,
           awayScore: wo.away,
+          onSaved: () => _celebrate(latest, wo.home, wo.away, walkover: true),
         );
       } else {
         await ref.read(foulServiceProvider).annulDisqualified(
@@ -1068,6 +1136,7 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
           match: latest,
           homeScore: wo.home,
           awayScore: wo.away,
+          onSaved: () => _celebrate(latest, wo.home, wo.away, walkover: true),
         );
       } else {
         await ref.read(foulServiceProvider).annulDisqualified(
@@ -1080,6 +1149,106 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
       if (mounted) setState(() => _isSaving = false);
     }
     if (mounted) await _announceIfCategoryEnded(latest.tournamentId);
+  }
+
+  /// Animación del ganador al guardar (ver showWinnerOverlay): pantalla del
+  /// color de su esquina; empate en gris; W.O. sobrio; y si con este
+  /// encuentro alguien gana la categoría, "¡CAMPEÓN!" con confeti.
+  Future<void> _celebrate(MatchEntity match, int home, int away,
+      {bool walkover = false}) async {
+    if (!mounted) return;
+    final category = ref.read(tournamentByIdProvider(match.tournamentId));
+    final guilds = ref.read(playerGuildsProvider);
+    final score = '$home - $away';
+
+    if (home == away) {
+      await _showCardBanner((onDone) => WinnerBanner(
+            kind: WinnerKind.draw,
+            name: match.homePlayerName,
+            secondName: match.awayPlayerName,
+            color: AppColors.grey400,
+            score: score,
+            onDone: onDone,
+          ));
+      return;
+    }
+
+    final homeWon = home > away;
+    final winnerId = homeWon ? match.homePlayerId : match.awayPlayerId;
+    final winnerName = homeWon ? match.homePlayerName : match.awayPlayerName;
+    final cornerColor = homeWon ? _Corner.blue.color : _Corner.red.color;
+
+    final champion = await _championAfter(match, category?.mode);
+    if (!mounted) return;
+    if (champion != null) {
+      final champColor = champion.id == match.homePlayerId
+          ? _Corner.blue.color
+          : champion.id == match.awayPlayerId
+              ? _Corner.red.color
+              : (CategoryColors.parse(category?.color) ?? AppColors.accent);
+      await showWinnerOverlay(
+        context,
+        kind: WinnerKind.champion,
+        name: champion.name,
+        guild: guilds[champion.id],
+        color: champColor,
+        score: score,
+        categoryName: category?.name,
+      );
+      return;
+    }
+
+    await _showCardBanner((onDone) => WinnerBanner(
+          kind: walkover ? WinnerKind.walkover : WinnerKind.winner,
+          name: winnerName,
+          guild: guilds[winnerId],
+          color: cornerColor,
+          score: score,
+          onDone: onDone,
+        ));
+  }
+
+  /// Campeón de la categoría si con este encuentro quedó definido:
+  /// - eliminación: el ganador de la Final;
+  /// - liga: con todos los encuentros jugados, el primero de la tabla si
+  ///   nadie lo empata (un empate se resuelve al finalizar la categoría).
+  Future<({String id, String name})?> _championAfter(
+      MatchEntity match, String? mode) async {
+    final matches = await ref
+        .read(fixtureLocalDataSourceProvider)
+        .getMatchesByTournament(match.tournamentId);
+    if (FoulRules.isElimination(mode)) {
+      if (match.round != 'Final') return null;
+      final finalMatch = matches.where((m) => m.id == match.id).firstOrNull;
+      final winner = finalMatch?.winner;
+      if (winner == null) return null;
+      return (
+        id: winner,
+        name: winner == finalMatch!.homePlayerId
+            ? finalMatch.homePlayerName
+            : finalMatch.awayPlayerName,
+      );
+    }
+    if (matches.isEmpty || matches.any((m) => !m.isFinished)) return null;
+    final out = FoulRules.disqualifiedPlayers(matches);
+    final table = (await ref
+            .read(standingLocalDataSourceProvider)
+            .getStandings(match.tournamentId))
+        .where((s) => !out.contains(s.playerId))
+        .toList()
+      ..sort((a, b) {
+        if (b.points != a.points) return b.points.compareTo(a.points);
+        return (b.goalsFor - b.goalsAgainst)
+            .compareTo(a.goalsFor - a.goalsAgainst);
+      });
+    if (table.isEmpty) return null;
+    if (table.length > 1) {
+      final a = table[0], b = table[1];
+      final tied = a.points == b.points &&
+          (a.goalsFor - a.goalsAgainst) == (b.goalsFor - b.goalsAgainst);
+      if (tied) return null;
+    }
+    return (id: table.first.playerId, name: table.first.playerName);
   }
 
   Future<void> _confirmAndSave(MatchEntity match) async {
@@ -1139,12 +1308,17 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
     }
 
     setState(() => _isSaving = true);
+    // Se capturan antes: al guardar, la pantalla pasa al siguiente encuentro
+    // y el marcador vuelve a 0 - 0.
+    final home = _home;
+    final away = _away;
     final ok = await submitMatchResult(
       context: context,
       ref: ref,
       match: match,
-      homeScore: _home,
-      awayScore: _away,
+      homeScore: home,
+      awayScore: away,
+      onSaved: () => _celebrate(match, home, away),
     );
     if (!mounted) return;
     setState(() => _isSaving = false);
@@ -1435,7 +1609,11 @@ class _FoulsBar extends StatelessWidget {
                   style:
                       TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
               style: OutlinedButton.styleFrom(
-                foregroundColor: _yellow,
+                // Tema claro: texto en amarillo oscuro para que se lea sobre
+                // el fondo claro (el borde sigue en el amarillo de siempre).
+                foregroundColor: Theme.of(context).brightness == Brightness.dark
+                    ? _yellow
+                    : const Color(0xFF9A6200),
                 side: BorderSide(
                     color: enabled ? _yellow : AppColors.grey400, width: 1.5),
                 visualDensity: VisualDensity.compact,
@@ -1576,7 +1754,10 @@ class _UpcomingList extends ConsumerWidget {
 class _EmptyState extends StatelessWidget {
   final bool hasMatches;
 
-  const _EmptyState({required this.hasMatches});
+  /// Categorías de la mesa todavía sin iniciar (no están en la cola).
+  final List<String> notStarted;
+
+  const _EmptyState({required this.hasMatches, this.notStarted = const []});
 
   @override
   Widget build(BuildContext context) {
@@ -1610,6 +1791,34 @@ class _EmptyState extends StatelessWidget {
               style: AppTextStyles.bodySmall.copyWith(color: AppColors.grey400),
               textAlign: TextAlign.center,
             ),
+            if (notStarted.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.warning),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.play_circle_outline,
+                        color: AppColors.warning),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        'Sin iniciar en esta mesa: ${notStarted.join(', ')}. '
+                        'Inícialas desde la vista de cada categoría para '
+                        'que sus encuentros entren al orden.',
+                        style: AppTextStyles.bodyMedium
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

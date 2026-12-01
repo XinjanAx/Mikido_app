@@ -16,7 +16,7 @@ import '../models/match_model.dart';
 /// dedicado de Results) pasan por aquí y quedan consistentes.
 ///
 /// El avance de ronda en modo eliminación YA NO ocurre aquí de forma
-/// automática: la UI (fixture_screen.dart / result_entry_screen.dart)
+/// automática: la UI (fixture_screen.dart / Mesa en vivo)
 /// llama a `EliminationBracketService.checkRoundComplete` después de
 /// guardar y le pide confirmación al admin (con la lista de jugadores que
 /// pasan) antes de generar la siguiente ronda — así puede corregir un

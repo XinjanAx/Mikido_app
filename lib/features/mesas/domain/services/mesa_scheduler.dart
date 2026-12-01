@@ -38,9 +38,10 @@ class ScheduleItem {
 ///   inmediatamente anterior. Cuando no hay ninguna opción que lo cumpla
 ///   (típico del final de una eliminación con pocos competidores), la regla
 ///   se relaja y se toma igual el siguiente.
-/// - **Estabilidad**: el algoritmo solo COLOCA encuentros nuevos; nunca
-///   reordena los que ya estaban en la cola. Los existentes conservan su
-///   orden relativo (sus números pueden correrse si algo se inserta antes).
+/// - **Turnos rotativos**: al iniciar (o regenerar) una categoría se
+///   reordenan los pendientes dando un turno a cada categoría por vez.
+/// - **Fijos**: lo ya jugado, el encuentro actual y el siguiente no se
+///   mueven nunca.
 /// - Nadie edita el orden a mano.
 class MesaScheduler {
   MesaScheduler._();
@@ -74,94 +75,107 @@ class MesaScheduler {
     return a < b ? a : b;
   }
 
-  /// Categoría nueva (fixture recién generado) en una mesa que puede tener
-  /// ya otras categorías en marcha: sus encuentros se intercalan con los
-  /// pendientes de la cola de forma proporcional (las categorías avanzan
-  /// parejas), respetando el descanso. Los pendientes que ya estaban no
-  /// cambian su orden relativo entre sí.
-  ///
-  /// [newItems] debe venir en el orden de la categoría (match_number).
-  /// Devuelve la cola completa en el orden nuevo.
-  static List<ScheduleItem> interleave({
-    required List<ScheduleItem> queue,
-    required List<ScheduleItem> newItems,
+  /// Encuentros pendientes que no se mueven nunca: el ACTUAL (puede estar
+  /// peleándose) y el SIGUIENTE (ya anunciado, sus competidores se están
+  /// preparando).
+  static const int fixedPending = 2;
+
+  /// Primer índice que se puede reordenar o donde se puede insertar.
+  static int _firstMovableIndex(List<ScheduleItem> queue) {
+    // Mesa sin ningún encuentro jugado: todavía no empezó, no hay "actual"
+    // ni "siguiente" que proteger → se puede mover todo.
+    if (!queue.any((m) => m.isPlayed)) return 0;
+    var i = _firstPendingIndex(queue);
+    var fixed = 0;
+    while (i < queue.length && fixed < fixedPending) {
+      if (!queue[i].isPlayed) fixed++;
+      i++;
+    }
+    return i;
+  }
+
+  /// Mejor encuentro de [list] (una categoría) para el próximo turno:
+  /// solo de su fase actual (la ronda/jornada de su primer pendiente) y,
+  /// entre esos, el de competidores más descansados.
+  static ScheduleItem? _bestOf(
+    List<ScheduleItem> list,
+    List<ScheduleItem> placed, {
+    required bool requireRest,
   }) {
-    final start = _firstPendingIndex(queue);
-    final result = <ScheduleItem>[...queue.sublist(0, start)];
-    final tail = queue.sublist(start);
-    final pendingNew = [...newItems];
+    if (list.isEmpty) return null;
+    final last = placed.isEmpty ? null : placed.last;
+    final phase = _phaseOf(list.first);
+    ScheduleItem? best;
+    var bestScore = -1;
+    for (final c in list) {
+      if (_phaseOf(c) != phase) continue;
+      if (requireRest && _conflict(last, c)) continue;
+      final score = _restScore(c, placed);
+      if (score > bestScore) {
+        best = c;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
 
-    final totalTail = tail.length;
-    final totalNew = pendingNew.length;
-    var takenTail = 0;
-    var takenNew = 0;
+  /// TURNOS ROTATIVOS POR CATEGORÍA: reordena los pendientes de la mesa
+  /// (salvo el actual y el siguiente, ver [fixedPending]) dando un turno a
+  /// cada categoría por vez — A, B, C, A, B, C... — y agrega [newItems]
+  /// (una categoría que se inicia o se regenera) a la rotación.
+  ///
+  /// - Cada categoría conserva su orden interno (ronda/jornada).
+  /// - Descanso: si el encuentro que le toca a una categoría tiene a alguien
+  ///   que acaba de pelear, busca otro de su misma fase; si no tiene, cede
+  ///   el turno a la siguiente categoría. Si nadie puede, se relaja.
+  /// - Una categoría sin pendientes sale de la rotación.
+  ///
+  /// Así una categoría chica o casi terminada termina pronto y una grande
+  /// empieza de inmediato, sin importar en qué orden se iniciaron.
+  static List<ScheduleItem> rotate({
+    required List<ScheduleItem> queue,
+    List<ScheduleItem> newItems = const [],
+  }) {
+    final movable = _firstMovableIndex(queue);
+    final result = <ScheduleItem>[...queue.sublist(0, movable)];
 
-    while (takenTail < totalTail || pendingNew.isNotEmpty) {
-      final last = result.isEmpty ? null : result.last;
-      final tailHead = takenTail < totalTail ? tail[takenTail] : null;
+    // Ya jugados que quedaron más atrás (resultados cargados fuera de
+    // orden): van junto a lo jugado, no se rotan.
+    final rest = queue.sublist(movable);
+    result.addAll(rest.where((m) => m.isPlayed));
 
-      // Candidatos de la categoría nueva: los de su fase actual.
-      final phase = pendingNew.isEmpty ? null : _phaseOf(pendingNew.first);
-      final window = pendingNew.where((m) => _phaseOf(m) == phase).toList();
+    // Pendientes por categoría, en el orden en que ya estaban; las
+    // categorías entran a la rotación por orden de aparición.
+    final perCat = <String, List<ScheduleItem>>{};
+    for (final m in rest.where((m) => !m.isPlayed)) {
+      perCat.putIfAbsent(m.tournamentId, () => []).add(m);
+    }
+    for (final m in newItems) {
+      perCat.putIfAbsent(m.tournamentId, () => []).add(m);
+    }
+    final cats = perCat.keys.toList();
 
-      ScheduleItem? bestNew({required bool requireRest}) {
-        ScheduleItem? best;
-        var bestScore = -1;
-        for (final c in window) {
-          if (requireRest && _conflict(last, c)) continue;
-          // Preferir el que no choque con lo que viene después de la cola
-          // existente, y después el de competidores más descansados.
-          final score =
-              _restScore(c, result) * 2 + (_conflict(c, tailHead) ? 0 : 1);
-          if (score > bestScore) {
-            best = c;
-            bestScore = score;
+    var turn = 0;
+    while (perCat.values.any((l) => l.isNotEmpty)) {
+      ScheduleItem? pick;
+      var pickedAt = -1;
+      for (final requireRest in const [true, false]) {
+        for (var k = 0; k < cats.length; k++) {
+          final idx = (turn + k) % cats.length;
+          final c =
+              _bestOf(perCat[cats[idx]]!, result, requireRest: requireRest);
+          if (c != null) {
+            pick = c;
+            pickedAt = idx;
+            break;
           }
         }
-        return best;
+        if (pick != null) break;
       }
-
-      final tailOk = tailHead != null && !_conflict(last, tailHead);
-      final newOk = bestNew(requireRest: true);
-
-      // Proporción avanzada de cada fuente: se toma de la más atrasada.
-      final fracTail = totalTail == 0 ? 1.0 : takenTail / totalTail;
-      final fracNew = totalNew == 0 ? 1.0 : takenNew / totalNew;
-      final preferNew =
-          pendingNew.isNotEmpty && (tailHead == null || fracNew <= fracTail);
-
-      ScheduleItem pick;
-      bool fromNew;
-      if (preferNew && newOk != null) {
-        pick = newOk;
-        fromNew = true;
-      } else if (!preferNew && tailOk) {
-        pick = tailHead;
-        fromNew = false;
-      } else if (newOk != null) {
-        pick = newOk;
-        fromNew = true;
-      } else if (tailOk) {
-        pick = tailHead;
-        fromNew = false;
-      } else {
-        // Nadie cumple el descanso: se relaja la regla.
-        if (preferNew) {
-          pick = bestNew(requireRest: false)!;
-          fromNew = true;
-        } else {
-          pick = tailHead!;
-          fromNew = false;
-        }
-      }
-
-      result.add(pick);
-      if (fromNew) {
-        pendingNew.remove(pick);
-        takenNew++;
-      } else {
-        takenTail++;
-      }
+      result.add(pick!);
+      perCat[cats[pickedAt]]!.remove(pick);
+      // La próxima vuelta empieza por la categoría que sigue.
+      turn = (pickedAt + 1) % cats.length;
     }
     return result;
   }
@@ -180,7 +194,8 @@ class MesaScheduler {
     required List<ScheduleItem> newItems,
   }) {
     final result = [...queue];
-    var minPos = _firstPendingIndex(result);
+    // Nunca antes del actual ni del siguiente (ya anunciados).
+    var minPos = _firstMovableIndex(result);
 
     for (final item in newItems) {
       final lastOwnPlayed = result.lastIndexWhere(

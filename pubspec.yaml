@@ -46,6 +46,7 @@ dependencies:
   qr: ^3.0.2
   vibration: ^3.2.1
   window_manager: ^0.5.2
+  confetti: ^0.8.0
 
 dev_dependencies:
   flutter_test:

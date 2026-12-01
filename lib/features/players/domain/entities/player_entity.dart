@@ -29,14 +29,20 @@ class PlayerEntity extends Equatable {
   });
 
   /// "Nombre - ACRO" si tiene gremio; si no, solo el nombre.
-  String get nameWithAcronym =>
-      (guildAcronym == null || guildAcronym!.isEmpty)
-          ? name
-          : '$name - $guildAcronym';
+  String get nameWithAcronym => (guildAcronym == null || guildAcronym!.isEmpty)
+      ? name
+      : '$name - $guildAcronym';
 
   @override
   List<Object?> get props => [
-        id, name, email, phone, birthDate, photoUrl, createdAt,
-        guild, guildAcronym,
+        id,
+        name,
+        email,
+        phone,
+        birthDate,
+        photoUrl,
+        createdAt,
+        guild,
+        guildAcronym,
       ];
 }

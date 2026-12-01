@@ -127,10 +127,10 @@ class PlayersNotifier extends StateNotifier<PlayersState> {
     // siempre si eso pasaba después del primer fetch.
     state = state.copyWith(isLoading: true);
     _playersSub = _repository.watchPlayers().listen(
-      (list) => state = state.copyWith(isLoading: false, players: list),
-      onError: (Object e) =>
-          state = state.copyWith(isLoading: false, errorMessage: e.toString()),
-    );
+          (list) => state = state.copyWith(isLoading: false, players: list),
+          onError: (Object e) => state =
+              state.copyWith(isLoading: false, errorMessage: e.toString()),
+        );
   }
 
   @override
@@ -262,7 +262,8 @@ final playerGuildsProvider = Provider<Map<String, String>>((ref) {
 });
 
 /// "Nombre - Gremio completo" si el participante [playerId] tiene gremio.
-String nameWithGuild(Map<String, String> guilds, String playerId, String name) =>
+String nameWithGuild(
+        Map<String, String> guilds, String playerId, String name) =>
     guilds[playerId] == null ? name : '$name - ${guilds[playerId]}';
 
 final playersProvider = StateNotifierProvider<PlayersNotifier, PlayersState>(
@@ -277,13 +278,13 @@ final playersProvider = StateNotifierProvider<PlayersNotifier, PlayersState>(
   ),
 );
 
+/// Inscritos de una categoría, en vivo desde la base LOCAL (antes se leían
+/// una sola vez y quedaban viejos si llegaban inscripciones por
+/// sincronización).
 final playersByTournamentProvider =
-    FutureProvider.family<List<PlayerEntity>, String>(
-        (ref, tournamentId) async {
-  final useCase = ref.watch(getPlayersByTournamentUseCaseProvider);
-  final result = await useCase(tournamentId);
-  return result.fold((_) => [], (list) => list);
-});
+    StreamProvider.family<List<PlayerEntity>, String>((ref, tournamentId) => ref
+        .watch(playerLocalDataSourceProvider)
+        .watchPlayersByTournament(tournamentId));
 
 /// Inscripciones de un jugador que realmente bloquean su borrado —
 /// autolimpia (local + remoto) las que apuntan a un torneo que ya no

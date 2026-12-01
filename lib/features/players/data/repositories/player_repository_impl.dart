@@ -50,7 +50,8 @@ class PlayerRepositoryImpl implements PlayerRepository {
   }
 
   @override
-  Future<Either<Failure, PlayerEntity>> createPlayer(PlayerEntity player) async {
+  Future<Either<Failure, PlayerEntity>> createPlayer(
+      PlayerEntity player) async {
     try {
       if (await _findDuplicateName(player.name)) {
         return const Left(ValidationFailure(
@@ -63,7 +64,8 @@ class PlayerRepositoryImpl implements PlayerRepository {
   }
 
   @override
-  Future<Either<Failure, PlayerEntity>> updatePlayer(PlayerEntity player) async {
+  Future<Either<Failure, PlayerEntity>> updatePlayer(
+      PlayerEntity player) async {
     try {
       if (await _findDuplicateName(player.name, excludingId: player.id)) {
         return const Left(ValidationFailure(
@@ -177,8 +179,8 @@ class PlayerRepositoryImpl implements PlayerRepository {
     try {
       return Right(await _local.getPlayersByTournament(tournamentId));
     } catch (e) {
-      return Left(CacheFailure(
-          message: 'Error al leer participantes del torneo: $e'));
+      return Left(
+          CacheFailure(message: 'Error al leer participantes del torneo: $e'));
     }
   }
 

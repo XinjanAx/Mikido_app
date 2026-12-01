@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthException;
@@ -127,14 +128,25 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   Future<UserModel?> getCurrentUser() async {
     final user = _client.auth.currentUser;
     if (user == null) return null;
+    // Local primero: si ya hay un perfil guardado (nombre y rol) se usa al
+    // instante, sin esperar a la red; se refresca de fondo para la próxima
+    // vez. Antes se esperaba a Supabase y, con red lenta, el arranque y el
+    // rol de admin quedaban colgados.
+    final cached = await _localCache.getCachedProfile(user.id);
+    if (cached != null) {
+      unawaited(_fetchProfile(user.id, user.email!)
+          .then(_localCache.cacheProfile)
+          .catchError((_) {}));
+      return cached;
+    }
+    // Primera vez en este equipo: hace falta la red (con límite).
     try {
-      final profile = await _fetchProfile(user.id, user.email!);
+      final profile = await _fetchProfile(user.id, user.email!)
+          .timeout(const Duration(seconds: 8));
       await _localCache.cacheProfile(profile);
       return profile;
     } catch (_) {
-      // Sin red (u otro error): usar el último perfil que sí se guardó,
-      // en vez de tratar a un usuario ya logueado como invitado.
-      return _localCache.getCachedProfile(user.id);
+      return null;
     }
   }
 
@@ -144,7 +156,8 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       final user = event.session?.user;
       if (user == null) return null;
       try {
-        final profile = await _fetchProfile(user.id, user.email!);
+        final profile = await _fetchProfile(user.id, user.email!)
+            .timeout(const Duration(seconds: 8));
         await _localCache.cacheProfile(profile);
         return profile;
       } catch (_) {

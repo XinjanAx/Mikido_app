@@ -14,6 +14,7 @@ abstract class PlayerLocalDataSource {
   Future<void> hardDeletePlayer(String id);
 
   Future<List<PlayerModel>> getPlayersByTournament(String tournamentId);
+  Stream<List<PlayerModel>> watchPlayersByTournament(String tournamentId);
 
   /// [id] sintético `'tournamentId:playerId'`.
   Future<void> upsertEnrollment({
@@ -52,6 +53,11 @@ class PlayerLocalDataSourceImpl implements PlayerLocalDataSource {
   @override
   Future<List<PlayerModel>> getPlayers() async =>
       (await _db.getAllPlayersLocal()).map((r) => _toModel(r)).toList();
+
+  @override
+  Stream<List<PlayerModel>> watchPlayersByTournament(String tournamentId) => _db
+      .watchPlayersByTournament(tournamentId)
+      .map((rows) => rows.map((r) => _toModel(r)).toList());
 
   @override
   Stream<List<PlayerModel>> watchPlayers() => _db
@@ -123,16 +129,13 @@ class PlayerLocalDataSourceImpl implements PlayerLocalDataSource {
   }
 
   @override
-  Future<void> markEnrollmentSynced(String id) =>
-      _db.clearEnrollmentDirty(id);
+  Future<void> markEnrollmentSynced(String id) => _db.clearEnrollmentDirty(id);
 
   @override
-  Future<void> softDeleteEnrollment(String id) =>
-      _db.softDeleteEnrollment(id);
+  Future<void> softDeleteEnrollment(String id) => _db.softDeleteEnrollment(id);
 
   @override
-  Future<void> hardDeleteEnrollment(String id) =>
-      _db.hardDeleteEnrollment(id);
+  Future<void> hardDeleteEnrollment(String id) => _db.hardDeleteEnrollment(id);
 
   @override
   Future<List<({String id, String tournamentId, String playerId})>>

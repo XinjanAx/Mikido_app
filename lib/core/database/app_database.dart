@@ -115,9 +115,9 @@ class AppDatabase extends _$AppDatabase {
   /// (`color`) tras abrir el build 2.0.1 (v6).
   Future<void> _addColumnIfMissing(
       Migrator m, TableInfo table, GeneratedColumn column) async {
-    final existing = await customSelect(
-            'PRAGMA table_info("${table.actualTableName}")')
-        .get();
+    final existing =
+        await customSelect('PRAGMA table_info("${table.actualTableName}")')
+            .get();
     final exists = existing.any((r) => r.read<String>('name') == column.name);
     if (!exists) await m.addColumn(table, column);
   }
@@ -179,8 +179,8 @@ class AppDatabase extends _$AppDatabase {
   /// Categorías (tabla tournaments) de una mesa.
   Future<List<Tournament>> getTournamentsByMesa(String mesaId) {
     return (select(tournaments)
-          ..where((t) =>
-              t.mesaId.equals(mesaId) & t.deletedLocally.equals(false))
+          ..where(
+              (t) => t.mesaId.equals(mesaId) & t.deletedLocally.equals(false))
           ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
         .get();
   }
@@ -305,6 +305,18 @@ class AppDatabase extends _$AppDatabase {
     return rows
         .map((row) => (row.readTable(players), row.readTable(enrollments)))
         .toList();
+  }
+
+  /// Versión reactiva de [getPlayersWithEnrollmentByTournament]: inscritos
+  /// de una categoría, al día con cualquier cambio local o sincronizado.
+  Stream<List<Player>> watchPlayersByTournament(String tournamentId) {
+    final query = select(players).join([
+      innerJoin(enrollments, enrollments.playerId.equalsExp(players.id)),
+    ])
+      ..where(enrollments.tournamentId.equals(tournamentId) &
+          enrollments.deletedLocally.equals(false) &
+          players.deletedLocally.equals(false));
+    return query.map((row) => row.readTable(players)).watch();
   }
 
   Future<Enrollment?> getEnrollmentById(String id) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/database/database_provider.dart';
@@ -59,7 +61,7 @@ final foulServiceProvider = Provider<FoulService>(
   ),
 );
 
-final fixtureRepositoryProvider =Provider<FixtureRepository>(
+final fixtureRepositoryProvider = Provider<FixtureRepository>(
   (ref) => FixtureRepositoryImpl(
     ref.watch(fixtureLocalDataSourceProvider),
     ref.watch(fixtureRemoteDataSourceProvider),
@@ -128,23 +130,42 @@ class FixtureNotifier extends StateNotifier<FixtureState> {
   final UpdateMatchResultUseCase _updateResult;
   final DeleteFixtureUseCase _deleteFixture;
   final String tournamentId;
+  StreamSubscription<List<MatchEntity>>? _sub;
 
   FixtureNotifier({
     required GetMatchesUseCase getMatches,
     required GenerateFixtureUseCase generate,
     required UpdateMatchResultUseCase updateResult,
     required DeleteFixtureUseCase deleteFixture,
+    required Stream<List<MatchEntity>> watchMatches,
     required this.tournamentId,
   })  : _getMatches = getMatches,
         _generate = generate,
         _updateResult = updateResult,
         _deleteFixture = deleteFixture,
-        super(const FixtureState()) {
-    loadMatches();
+        super(const FixtureState(isLoading: true)) {
+    // La lista sigue en vivo a la base LOCAL: cualquier cambio (resultado
+    // guardado en Mesa en vivo, falta, sincronización desde otro equipo)
+    // aparece al instante. Antes se leía una sola vez al abrir y quedaba
+    // vieja hasta refrescar a mano (que además esperaba la red).
+    _sub = watchMatches.listen(
+      (list) => state = state.copyWith(isLoading: false, matches: list),
+      onError: (Object e) =>
+          state = state.copyWith(isLoading: false, errorMessage: '$e'),
+    );
   }
 
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  /// Relectura puntual (la lista ya se actualiza sola con el stream). No
+  /// muestra el "cargando" si ya hay encuentros en pantalla, para que la
+  /// lista no parpadee.
   Future<void> loadMatches() async {
-    state = state.copyWith(isLoading: true);
+    if (state.matches.isEmpty) state = state.copyWith(isLoading: true);
     final result = await _getMatches(tournamentId);
     result.fold(
       (f) => state = state.copyWith(isLoading: false, errorMessage: f.message),
@@ -225,6 +246,8 @@ final fixtureProvider =
     generate: ref.watch(generateFixtureUseCaseProvider),
     updateResult: ref.watch(updateMatchResultUseCaseProvider),
     deleteFixture: ref.watch(deleteFixtureUseCaseProvider),
+    watchMatches:
+        ref.watch(fixtureRepositoryProvider).watchMatches(tournamentId),
     tournamentId: tournamentId,
   ),
 );

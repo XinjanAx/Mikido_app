@@ -30,7 +30,8 @@ class AuthRepositoryImpl implements AuthRepository {
     required String name,
   }) async {
     try {
-      final user = await _dataSource.register(email: email, password: password, name: name);
+      final user = await _dataSource.register(
+          email: email, password: password, name: name);
       return Right(user);
     } on AuthException catch (e) {
       return Left(AuthFailure(message: e.message));

@@ -83,18 +83,26 @@ class _SplashScreenState extends ConsumerState<_SplashScreen>
     await Future.wait([
       minTime,
       _sessionRestored(),
-      // Abre la base local y lee las mesas.
-      ref.read(mesasProvider.future).then((_) {}, onError: (_) {}),
-      // Se une a la sincronización inicial que ya disparó
-      // syncTriggerProvider (no arranca una segunda).
-      ref
-          .read(syncEngineProvider)
-          .trySync()
-          .timeout(_maxSyncWait)
-          .then((_) {}, onError: (_) {}),
+      _localThenMaybeSync(),
     ]);
 
     if (mounted) context.go(RouteConstants.mesas);
+  }
+
+  /// Local primero: abre la base local y lee las mesas. Si ya hay datos se
+  /// entra con ellos SIN esperar a la red (la sincronización sigue de
+  /// fondo). Solo la primera vez (base vacía) se espera a la sincronización
+  /// inicial, con un máximo de [_maxSyncWait].
+  Future<void> _localThenMaybeSync() async {
+    List<MesaEntity> local = const [];
+    try {
+      local = await ref.read(mesasProvider.future);
+    } catch (_) {}
+    if (local.isNotEmpty) return;
+    try {
+      // Se une a la sincronización que ya disparó syncTriggerProvider.
+      await ref.read(syncEngineProvider).trySync().timeout(_maxSyncWait);
+    } catch (_) {}
   }
 
   /// Termina cuando se sabe si hay sesión (y con qué rol).

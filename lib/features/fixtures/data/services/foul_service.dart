@@ -41,8 +41,7 @@ class FoulService {
   }) async {
     final all = await _matches.getMatchesByTournament(tournamentId);
     for (final m in all) {
-      final involved =
-          m.homePlayerId == playerId || m.awayPlayerId == playerId;
+      final involved = m.homePlayerId == playerId || m.awayPlayerId == playerId;
       if (!involved || m.isFinished) continue;
       await _save(m.copyWith(
         status: AppConstants.matchStatusFinished,

@@ -195,7 +195,9 @@ class FixtureGenerator {
     var seeds = [1, 2];
     while (seeds.length < bracketSize) {
       final n = seeds.length * 2 + 1;
-      seeds = [for (final s in seeds) ...[s, n - s]];
+      seeds = [
+        for (final s in seeds) ...[s, n - s]
+      ];
     }
     return seeds;
   }

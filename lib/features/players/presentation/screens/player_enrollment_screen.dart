@@ -157,7 +157,9 @@ class PlayerEnrollmentScreenState
                 final enrolledIds = enrolled.map((p) => p.id).toSet();
                 final inscritos = enrolled.where((p) {
                   return _searchQuery.isEmpty ||
-                      p.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+                      p.name
+                          .toLowerCase()
+                          .contains(_searchQuery.toLowerCase()) ||
                       (p.guildAcronym
                               ?.toLowerCase()
                               .contains(_searchQuery.toLowerCase()) ??
@@ -202,8 +204,8 @@ class PlayerEnrollmentScreenState
                     ),
                     if (inscritos.isEmpty)
                       Padding(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
                         child: Text(
                           'Sin participantes',
                           style:

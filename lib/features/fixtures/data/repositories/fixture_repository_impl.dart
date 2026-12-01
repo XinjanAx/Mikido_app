@@ -52,7 +52,11 @@ class FixtureRepositoryImpl implements FixtureRepository {
     }
     if (old.isEmpty) return;
     try {
-      await _remote.deleteMatchesByTournament(tournamentId);
+      // Con tope: con red lenta no puede dejar colgado generar/eliminar
+      // (lo local ya está hecho y el outbox ya tiene los borrados).
+      await _remote
+          .deleteMatchesByTournament(tournamentId)
+          .timeout(const Duration(seconds: 5));
     } catch (_) {
       // Sin red o error remoto: no bloquea el flujo local, el outbox ya
       // encoló el borrado y lo reintentará en el próximo sync.
@@ -96,8 +100,8 @@ class FixtureRepositoryImpl implements FixtureRepository {
       // las demás categorías de la misma mesa, con descanso entre
       // combates). Los turnos que dejó libres el fixture anterior se
       // compactan solos, porque la cola se recalcula sin él.
-      final newMatches = await _mesaSchedule.placeNewCategoryMatches(
-          tournamentId, generated);
+      final newMatches =
+          await _mesaSchedule.placeNewCategoryMatches(tournamentId, generated);
 
       // 3. Guardarlos localmente + encolar la subida
       for (final m in newMatches) {
@@ -115,7 +119,8 @@ class FixtureRepositoryImpl implements FixtureRepository {
       unawaited(_syncEngine.trySync());
       return Right(newMatches);
     } catch (e) {
-      return Left(CacheFailure(message: 'Error al generar los encuentros localmente: $e'));
+      return Left(CacheFailure(
+          message: 'Error al generar los encuentros localmente: $e'));
     }
   }
 
@@ -176,7 +181,8 @@ class FixtureRepositoryImpl implements FixtureRepository {
       unawaited(_syncEngine.trySync());
       return const Right(null);
     } catch (e) {
-      return Left(CacheFailure(message: 'Error al eliminar los encuentros localmente: $e'));
+      return Left(CacheFailure(
+          message: 'Error al eliminar los encuentros localmente: $e'));
     }
   }
 

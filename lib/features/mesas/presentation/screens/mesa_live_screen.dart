@@ -84,6 +84,10 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
   /// botones crecen en proporción y la distribución no cambia.
   static const double _fullscreenDesignWidth = 900;
 
+  /// Alto aproximado del recuadro dibujado (sirve para elegir un ancho de
+  /// diseño con la proporción de la pantalla y llenarla entera).
+  static const double _fullscreenDesignHeight = 700;
+
   static bool get _isDesktop =>
       !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
@@ -254,15 +258,25 @@ class _MesaLiveScreenState extends ConsumerState<MesaLiveScreen> {
               child: Scaffold(
                 body: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      child: SizedBox(
-                        width: _fullscreenDesignWidth,
-                        child: _buildCurrent(current),
+                  child: LayoutBuilder(builder: (context, box) {
+                    // El alto del recuadro casi no depende de su ancho: se
+                    // elige el ancho de diseño con la misma proporción que
+                    // la pantalla, y después se escala todo junto (sin
+                    // deformar) hasta llenarla.
+                    final designWidth = (_fullscreenDesignHeight *
+                            box.maxWidth /
+                            box.maxHeight)
+                        .clamp(_fullscreenDesignWidth, 2000.0);
+                    return SizedBox.expand(
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: SizedBox(
+                          width: designWidth,
+                          child: _buildCurrent(current),
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
                 ),
               ),
             ),

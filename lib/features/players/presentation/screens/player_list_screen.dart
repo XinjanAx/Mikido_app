@@ -163,8 +163,8 @@ class _PlayerListScreenState extends ConsumerState<PlayerListScreen> {
     );
   }
 
-  Future<void> _confirmDelete(
-      BuildContext context, WidgetRef ref, String playerId, String playerName) async {
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref,
+      String playerId, String playerName) async {
     // No se puede eliminar a alguien que sigue inscrito en un torneo —
     // primero hay que desinscribirlo (eso a su vez está bloqueado si ya
     // tiene encuentros generados, ver player_enrollment_screen.dart).

@@ -138,8 +138,7 @@ class EliminationBracketService {
     // El número sigue la numeración de todo el torneo (no solo de la
     // ronda que se completó), para no repetir números ya usados en rondas
     // anteriores y mantener el orden correcto en la lista de partidos.
-    final tournamentMatches =
-        await _local.getMatchesByTournament(tournamentId);
+    final tournamentMatches = await _local.getMatchesByTournament(tournamentId);
     int matchNumber = tournamentMatches.fold<int>(
             0, (max, m) => (m.matchNumber ?? 0) > max ? m.matchNumber! : max) +
         1;

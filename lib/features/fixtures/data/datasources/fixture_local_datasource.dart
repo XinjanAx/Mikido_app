@@ -57,9 +57,7 @@ class FixtureLocalDataSourceImpl implements FixtureLocalDataSource {
   @override
   Future<List<MatchModel>> getMatchesByRound(
           String tournamentId, String round) async =>
-      (await _db.getMatchesByRound(tournamentId, round))
-          .map(_toModel)
-          .toList();
+      (await _db.getMatchesByRound(tournamentId, round)).map(_toModel).toList();
 
   @override
   Future<List<MatchModel>> getAllMatches() async =>
@@ -74,9 +72,8 @@ class FixtureLocalDataSourceImpl implements FixtureLocalDataSource {
       (await _db.getMatchesByMesa(mesaId)).map(_toModel).toList();
 
   @override
-  Stream<List<MatchModel>> watchMatchesByMesa(String mesaId) => _db
-      .watchMatchesByMesa(mesaId)
-      .map((rows) => rows.map(_toModel).toList());
+  Stream<List<MatchModel>> watchMatchesByMesa(String mesaId) =>
+      _db.watchMatchesByMesa(mesaId).map((rows) => rows.map(_toModel).toList());
 
   @override
   Future<void> upsert(MatchModel match, {required bool dirty}) {

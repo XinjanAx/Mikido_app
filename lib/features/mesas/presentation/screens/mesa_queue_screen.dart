@@ -43,12 +43,13 @@ class _MesaQueueScreenState extends ConsumerState<MesaQueueScreen> {
   /// (null = no se está editando).
   List<MatchEntity>? _draft;
 
-  /// Lo que no se mueve: jugados, el actual y el siguiente (en su orden).
+  /// Lo que no se mueve: jugados y el encuentro actual (en su orden).
   List<MatchEntity> _fixed = const [];
   bool _saving = false;
 
   /// Separa la cola en lo fijo y lo que se puede mover (mismas reglas que
-  /// el orden automático: el actual y el siguiente no se mueven).
+  /// el orden automático, salvo que a mano el siguiente sí se puede mover:
+  /// solo el actual queda fijo).
   ({List<MatchEntity> fixed, List<MatchEntity> movable}) _split(
       List<MatchEntity> queue) {
     // Mesa sin ningún encuentro jugado: todavía no empezó, se mueve todo.
@@ -61,7 +62,7 @@ class _MesaQueueScreenState extends ConsumerState<MesaQueueScreen> {
     for (final m in queue) {
       if (m.isFinished) {
         fixed.add(m);
-      } else if (pendingSeen < 2) {
+      } else if (pendingSeen < 1) {
         fixed.add(m);
         pendingSeen++;
       } else {
@@ -290,7 +291,7 @@ class _MesaQueueScreenState extends ConsumerState<MesaQueueScreen> {
     );
   }
 
-  /// Modo edición: arriba (fijos, con candado) el actual y el siguiente;
+  /// Modo edición: arriba (fijo, con candado) el encuentro actual;
   /// debajo, la lista que se arrastra. Los turnos se ven como quedarían.
   Widget _buildEditor() {
     final draft = _draft!;
@@ -313,9 +314,9 @@ class _MesaQueueScreenState extends ConsumerState<MesaQueueScreen> {
                 ? 'Mantén presionado y arrastra para mover. Como todavía no '
                     'se jugó ningún encuentro, puedes mover todos. Si inicias '
                     'otra categoría, la mesa se vuelve a ordenar sola.'
-                : 'Mantén presionado y arrastra para mover. El actual y el '
-                    'siguiente no se mueven. Si inicias otra categoría, la '
-                    'mesa se vuelve a ordenar sola.',
+                : 'Mantén presionado y arrastra para mover. Solo el encuentro '
+                    'actual no se mueve. Si inicias otra categoría, la mesa se '
+                    'vuelve a ordenar sola.',
             style: AppTextStyles.bodySmall,
           ),
         ),
@@ -361,7 +362,7 @@ class _QueueTile extends ConsumerWidget {
   final bool isNext;
   final VoidCallback? onTap;
 
-  /// Modo edición: fijo (actual / siguiente), con candado.
+  /// Modo edición: fijo (el actual), con candado.
   final bool locked;
 
   /// Modo edición: turno que tendría con el orden del borrador.
